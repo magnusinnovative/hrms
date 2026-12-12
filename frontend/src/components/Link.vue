@@ -3,7 +3,7 @@
 		ref="autocompleteRef"
 		size="sm"
 		v-model="value"
-		:placeholder="__('Select {0}', [__(doctype)])"
+		:placeholder="placeholder || __('Select {0}', [__(doctype)])"
 		:options="optionsWithValue"
 		:class="disabled ? 'pointer-events-none' : ''"
 		:disabled="disabled"
@@ -32,6 +32,10 @@ const props = defineProps({
 	disabled: {
 		type: Boolean,
 		default: false,
+	},
+	placeholder: {
+		type: String,
+		default: "",
 	},
 })
 

@@ -11,7 +11,13 @@
   "deferred_expense_account",
   "expense_type",
   "accounts",
-  "description"
+  "description",
+  "claim_settings_section",
+  "claim_category",
+  "requires_student_details",
+  "column_break_subtypes",
+  "sub_type_label",
+  "sub_types"
  ],
  "fields": [
   {
@@ -33,6 +39,43 @@
    "width": "300px"
   },
   {
+   "fieldname": "claim_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Expense Claim Page"
+  },
+  {
+   "fieldname": "claim_category",
+   "fieldtype": "Select",
+   "label": "Claim Category",
+   "options": "\nCompany Expense\nPersonal Expense",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Shows this type under the selected claim type on the Expense Claim page"
+  },
+  {
+   "fieldname": "requires_student_details",
+   "fieldtype": "Check",
+   "label": "Requires Student Details",
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_subtypes",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sub_type_label",
+   "fieldtype": "Data",
+   "label": "Sub Type Label",
+   "description": "e.g. Refund Type, Incentive Head"
+  },
+  {
+   "fieldname": "sub_types",
+   "fieldtype": "Small Text",
+   "label": "Sub Types",
+   "depends_on": "sub_type_label",
+   "description": "One option per line"
+  },
+  {
    "fieldname": "accounts",
    "fieldtype": "Table",
    "label": "Accounts",
@@ -48,7 +91,7 @@
  "icon": "fa fa-flag",
  "idx": 1,
  "links": [],
- "modified": "2026-04-16 14:29:17.778497",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Type",
