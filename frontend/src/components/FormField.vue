@@ -203,10 +203,10 @@ const isReadOnly = computed(() => {
 })
 
 const selectionList = computed(() => {
-	if (props.fieldtype === "Link" && props.documentList) {
+	if (props.documentList) {
 		return props.documentList
 	} else if (props.fieldtype == "Select" && props.options) {
-		const options = props.options.split("\n")
+		const options = props.options.split("\n").filter((option) => option)
 		return options.map((option) => ({
 			label: __(option),
 			value: option,

@@ -5,13 +5,14 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, date_diff, format_date, get_link_to_form, getdate
+from frappe.utils import add_days, cint, date_diff, format_date, get_link_to_form, getdate
 
 from erpnext.setup.doctype.employee.employee import is_holiday
 
 import hrms
 from hrms.hr.utils import validate_active_employee, validate_dates
 from hrms.mixins.pwa_notifications import PWANotificationsMixin
+from hrms.utils.holiday_list import get_holiday_dates_between_range
 
 
 class OverlappingAttendanceRequestError(frappe.ValidationError):
@@ -28,6 +29,12 @@ class AttendanceRequest(PWANotificationsMixin, Document):
 		self.validate_no_attendance_to_create()
 
 	def validate_half_day(self):
+		if self.reason == "Half Day":
+			# "Half Day" reason marks the requested date as half day
+			self.half_day = 1
+			if not self.half_day_date:
+				self.half_day_date = self.from_date
+
 		if self.half_day:
 			if not getdate(self.from_date) <= getdate(self.half_day_date) <= getdate(self.to_date):
 				frappe.throw(_("Half day date should be in between from date and to date"))
@@ -223,7 +230,10 @@ class AttendanceRequest(PWANotificationsMixin, Document):
 		return frappe.get_doc("Attendance", attendance) if attendance else None
 
 	def get_attendance_status(self, attendance_date: str) -> str:
-		if self.half_day and date_diff(getdate(self.half_day_date), getdate(attendance_date)) == 0:
+		if self.reason == "Half Day":
+			# "Half Day" reason marks every requested date as half day
+			return "Half Day"
+		elif self.half_day and date_diff(getdate(self.half_day_date), getdate(attendance_date)) == 0:
 			return "Half Day"
 		elif self.reason == "Work From Home":
 			return "Work From Home"
@@ -281,3 +291,156 @@ class AttendanceRequest(PWANotificationsMixin, Document):
 					)
 
 		return attendance_warnings
+
+
+STATUS_ORDER = ("Absent", "Half Day", "Missing Out Punch")
+
+
+@frappe.whitelist()
+def get_absent_dates(employee: str, lookback_days: int = 60) -> list[dict]:
+	"""Return recent past dates for which the employee can raise an Attendance Request, grouped
+	into ranges of consecutive days (most recent first), with the status of each date:
+
+	- Absent: attendance marked Absent, or a working day with no attendance and no check-in
+	- Half Day: attendance marked Half Day
+	- Missing Out Punch: no attendance yet and the day's check-ins have no OUT punch
+
+	Attendance linked to a leave application, holidays, approved leaves, days outside
+	employment, today and dates already covered by an Attendance Request that is not
+	cancelled are left out.
+	"""
+	if not employee:
+		return []
+
+	frappe.has_permission("Employee", "read", employee, throw=True)
+
+	joining_date, relieving_date = frappe.db.get_value(
+		"Employee", employee, ["date_of_joining", "relieving_date"]
+	)
+	end_date = add_days(getdate(), -1)  # today is not over yet
+	start_date = add_days(getdate(), -cint(lookback_days))
+	if joining_date:
+		start_date = max(start_date, getdate(joining_date))
+	if relieving_date:
+		end_date = min(end_date, getdate(relieving_date))
+	if start_date > end_date:
+		return []
+
+	status_by_date = {}
+
+	# 1. attendance marked absent / half day
+	Attendance = frappe.qb.DocType("Attendance")
+	marked = (
+		frappe.qb.from_(Attendance)
+		.select(Attendance.attendance_date, Attendance.status, Attendance.leave_application)
+		.where(
+			(Attendance.employee == employee)
+			& (Attendance.docstatus == 1)
+			& (Attendance.attendance_date.between(start_date, end_date))
+		)
+	).run(as_dict=True)
+
+	dates_with_attendance = set()
+	for row in marked:
+		date = getdate(row.attendance_date)
+		dates_with_attendance.add(date)
+		if row.status in ("Absent", "Half Day") and not row.leave_application:
+			# Half Day takes precedence if a date has both (multiple shifts)
+			if status_by_date.get(date) != "Half Day":
+				status_by_date[date] = row.status
+
+	# 2. working days without attendance: no check-in at all, or no OUT punch
+	holidays = {
+		getdate(d)
+		for d in get_holiday_dates_between_range(
+			employee, start_date, end_date, raise_exception_for_holiday_list=False
+		)
+	}
+	checkins_by_date = {}
+	for checkin in frappe.get_all(
+		"Employee Checkin",
+		filters={"employee": employee, "time": ("between", [start_date, add_days(end_date, 1)])},
+		fields=["time", "log_type"],
+	):
+		checkins_by_date.setdefault(getdate(checkin.time), []).append(checkin.log_type)
+
+	leave_dates = set()
+	for leave in frappe.get_all(
+		"Leave Application",
+		filters={
+			"employee": employee,
+			"docstatus": 1,
+			"status": "Approved",
+			"from_date": ("<=", end_date),
+			"to_date": (">=", start_date),
+		},
+		fields=["from_date", "to_date"],
+	):
+		for day in range(date_diff(leave.to_date, leave.from_date) + 1):
+			leave_dates.add(getdate(add_days(leave.from_date, day)))
+
+	for day in range(date_diff(end_date, start_date) + 1):
+		date = getdate(add_days(start_date, day))
+		if date in dates_with_attendance or date in holidays or date in leave_dates:
+			continue
+
+		log_types = checkins_by_date.get(date)
+		if not log_types:
+			status_by_date[date] = "Absent"
+		elif "OUT" not in log_types and (len(log_types) == 1 or "IN" in log_types):
+			status_by_date[date] = "Missing Out Punch"
+
+	# 3. leave out dates already requested
+	existing_requests = frappe.get_all(
+		"Attendance Request",
+		filters={
+			"employee": employee,
+			"docstatus": ("<", 2),
+			"to_date": (">=", start_date),
+			"from_date": ("<=", end_date),
+		},
+		fields=["from_date", "to_date"],
+	)
+	for request in existing_requests:
+		for day in range(date_diff(request.to_date, request.from_date) + 1):
+			status_by_date.pop(getdate(add_days(request.from_date, day)), None)
+
+	# group consecutive dates into ranges so a From Date - To Date request can be raised at once
+	ranges = []
+	for date in sorted(status_by_date):
+		if ranges and date_diff(date, ranges[-1]["to_date"]) == 1:
+			ranges[-1]["to_date"] = date
+			ranges[-1]["dates"].append(date)
+		else:
+			ranges.append({"from_date": date, "to_date": date, "dates": [date]})
+
+	def with_day(date):
+		return "{0} ({1})".format(format_date(date), _(date.strftime("%a")))
+
+	result = []
+	for r in reversed(ranges):  # most recent first
+		days = len(r["dates"])
+		statuses = [s for s in STATUS_ORDER if any(status_by_date[d] == s for d in r["dates"])]
+		status_label = ", ".join(_(s) for s in statuses)
+		if days == 1:
+			label = _("{0} - {1}").format(with_day(r["from_date"]), status_label)
+		else:
+			label = _("{0} to {1} - {2} days, {3}").format(
+				with_day(r["from_date"]), with_day(r["to_date"]), days, status_label
+			)
+
+		from_str, to_str = str(r["from_date"]), str(r["to_date"])
+		result.append(
+			{
+				"value": f"{from_str}|{to_str}",
+				"label": label,
+				"from_date": from_str,
+				"to_date": to_str,
+				"days": days,
+				"statuses": statuses,
+				# per date status, for picking a part of the range
+				"dates": [{"date": str(d), "status": status_by_date[d]} for d in r["dates"]],
+			}
+		)
+
+	return result

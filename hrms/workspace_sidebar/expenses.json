@@ -25,8 +25,9 @@
    "indent": 0,
    "keep_closed": 0,
    "label": "Dashboard",
-   "link_to": "Expense Claims",
-   "link_type": "Dashboard",
+   "link_to": "hr-dashboard",
+   "link_type": "Page",
+   "route_options": "{\"tab\": \"expenses\"}",
    "show_arrow": 0,
    "type": "Link"
   },
@@ -51,6 +52,18 @@
    "label": "Expense Claim",
    "link_to": "Expense Claim",
    "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "plus",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "New Expense Claim",
+   "link_to": "expense-claim-view",
+   "link_type": "Page",
    "show_arrow": 0,
    "type": "Link"
   },
@@ -268,7 +281,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-01-08 14:16:38.878865",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expenses",
