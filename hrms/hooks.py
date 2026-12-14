@@ -28,12 +28,12 @@ add_to_apps_screen = [
 app_include_js = [
 	"hrms.bundle.js",
 ]
-app_include_css = "hrms.bundle.css"
+app_include_css = ["hrms.bundle.css", "/assets/hrms/css/magnus_desk.css"]
 
 # website
 
 # include js, css files in header of web template
-# web_include_css = "/assets/hrms/css/hrms.css"
+web_include_css = "/assets/hrms/css/magnus_web.css"
 # web_include_js = "/assets/hrms/js/hrms.js"
 
 # include custom scss in every website theme (without file extension ".scss")
