@@ -1,0 +1,12 @@
+/* Magnus logo on the desk apps screen (/desk) */
+body.desktop-page #brand-logo[src$="magnus-logo.png"] {
+	height: 36px;
+	width: auto;
+	max-width: 160px;
+	border-radius: 0;
+}
+
+[data-theme="dark"] body.desktop-page #brand-logo[src$="magnus-logo.png"] {
+	content: url("/assets/hrms/images/magnus-logo-white.png");
+}
+
