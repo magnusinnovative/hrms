@@ -13,6 +13,7 @@
   "department",
   "company",
   "column_break_5",
+  "absent_dates",
   "from_date",
   "to_date",
   "half_day",
@@ -63,6 +64,14 @@
    "fieldtype": "Column Break"
   },
   {
+   "depends_on": "eval:doc.__islocal && doc.employee",
+   "description": "Pick a past date marked Absent, Half Day or Missing Out Punch to fill From Date and To Date",
+   "fieldname": "absent_dates",
+   "fieldtype": "Select",
+   "label": "Absent / Half Day / Missing Out Punch Date",
+   "no_copy": 1
+  },
+  {
    "fieldname": "from_date",
    "fieldtype": "Date",
    "in_list_view": 1,
@@ -99,7 +108,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Reason",
-   "options": "Work From Home\nOn Duty",
+   "options": "\nWork From Home\nOn Duty\nHalf Day",
    "reqd": 1
   },
   {
@@ -137,7 +146,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-04-07 11:05:03.480492",
+ "modified": "2026-12-12 09:30:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Attendance Request",

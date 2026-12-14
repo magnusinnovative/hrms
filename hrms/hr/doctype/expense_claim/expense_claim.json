@@ -20,6 +20,23 @@
   "currency",
   "column_break_imlz",
   "exchange_rate",
+  "claim_details_section",
+  "claim_type",
+  "expense_category",
+  "expense_sub_type",
+  "requires_student_details",
+  "column_break_claim_details",
+  "claim_description",
+  "expected_approval_date",
+  "student_details_section",
+  "student_name",
+  "student_mid",
+  "rm_name",
+  "column_break_student",
+  "orientation_manager_name",
+  "total_fee_paid",
+  "admission_date",
+  "reason_for_cancellation",
   "expense_details",
   "expenses",
   "taxes_and_charges_sb",
@@ -158,6 +175,100 @@
    "fieldname": "is_paid",
    "fieldtype": "Check",
    "label": "Is Paid"
+  },
+  {
+   "fieldname": "claim_details_section",
+   "fieldtype": "Section Break",
+   "label": "Claim Details"
+  },
+  {
+   "fieldname": "claim_type",
+   "fieldtype": "Select",
+   "label": "Claim Type",
+   "options": "\nCompany Expense\nPersonal Expense",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "expense_category",
+   "fieldtype": "Link",
+   "label": "Expense Category",
+   "options": "Expense Claim Type",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "expense_sub_type",
+   "fieldtype": "Data",
+   "label": "Sub Type"
+  },
+  {
+   "fieldname": "requires_student_details",
+   "fieldtype": "Check",
+   "label": "Requires Student Details",
+   "fetch_from": "expense_category.requires_student_details",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "column_break_claim_details",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "claim_description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "expected_approval_date",
+   "fieldtype": "Date",
+   "label": "Expected Approval Date",
+   "read_only": 1,
+   "description": "Posting date + 3 days"
+  },
+  {
+   "fieldname": "student_details_section",
+   "fieldtype": "Section Break",
+   "label": "Student Details",
+   "depends_on": "requires_student_details"
+  },
+  {
+   "fieldname": "student_name",
+   "fieldtype": "Data",
+   "label": "Student Name"
+  },
+  {
+   "fieldname": "student_mid",
+   "fieldtype": "Data",
+   "label": "MID"
+  },
+  {
+   "fieldname": "rm_name",
+   "fieldtype": "Data",
+   "label": "RM Name"
+  },
+  {
+   "fieldname": "column_break_student",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "orientation_manager_name",
+   "fieldtype": "Data",
+   "label": "Orientation Manager Name"
+  },
+  {
+   "fieldname": "total_fee_paid",
+   "fieldtype": "Currency",
+   "label": "Total Fee Paid",
+   "options": "currency"
+  },
+  {
+   "fieldname": "admission_date",
+   "fieldtype": "Date",
+   "label": "Admission / Registration Date"
+  },
+  {
+   "fieldname": "reason_for_cancellation",
+   "fieldtype": "Small Text",
+   "label": "Reason for Cancellation"
   },
   {
    "fieldname": "expense_details",
@@ -507,7 +618,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2025-11-24 11:45:16.354788",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim",

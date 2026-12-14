@@ -37,8 +37,9 @@
    "indent": 0,
    "keep_closed": 0,
    "label": "Dashboard",
-   "link_to": "Attendance",
-   "link_type": "Dashboard",
+   "link_to": "hr-dashboard",
+   "link_type": "Page",
+   "route_options": "{\"tab\": \"attendance\"}",
    "show_arrow": 0,
    "type": "Link"
   },
@@ -269,7 +270,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-01-08 14:16:38.373198",
+ "modified": "2026-12-12 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Shift & Attendance",

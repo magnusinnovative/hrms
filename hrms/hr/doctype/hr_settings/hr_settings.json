@@ -44,6 +44,9 @@
   "attendance_settings_section",
   "allow_employee_checkin_from_mobile_app",
   "allow_geolocation_tracking",
+  "employee_inactivation_section",
+  "auto_inactivate_employee_on_missed_checkin",
+  "missed_checkin_days_to_inactivate",
   "tenure_tab",
   "employee_exit_settings_section",
   "exit_questionnaire_web_form",
@@ -294,6 +297,26 @@
    "label": "Allow Geolocation Tracking"
   },
   {
+   "fieldname": "employee_inactivation_section",
+   "fieldtype": "Section Break",
+   "label": "Employee Inactivation"
+  },
+  {
+   "default": "0",
+   "description": "Runs daily. Employees who have no check-in for the set number of consecutive working days are marked Inactive. Holidays and approved leaves are skipped; days with Present / Work From Home / Half Day / On Leave attendance or an Attendance Request reset the count.",
+   "fieldname": "auto_inactivate_employee_on_missed_checkin",
+   "fieldtype": "Check",
+   "label": "Mark Employee Inactive on Missed Check-ins"
+  },
+  {
+   "default": "4",
+   "depends_on": "auto_inactivate_employee_on_missed_checkin",
+   "fieldname": "missed_checkin_days_to_inactivate",
+   "fieldtype": "Int",
+   "label": "Consecutive Working Days Without Check-in",
+   "mandatory_depends_on": "auto_inactivate_employee_on_missed_checkin"
+  },
+  {
    "fieldname": "attendance_settings_section",
    "fieldtype": "Section Break",
    "label": "Attendance Settings"
@@ -380,7 +403,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2025-12-29 16:25:06.271352",
+ "modified": "2026-12-12 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "HR Settings",

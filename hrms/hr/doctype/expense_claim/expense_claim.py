@@ -8,7 +8,7 @@ from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.model.workflow import get_workflow_name
 from frappe.query_builder.functions import Sum
-from frappe.utils import cstr, flt, get_link_to_form, today
+from frappe.utils import add_days, cstr, flt, get_link_to_form, getdate, today
 
 import erpnext
 from erpnext.accounts.doctype.repost_accounting_ledger.repost_accounting_ledger import (
@@ -25,6 +25,13 @@ from erpnext.controllers.accounts_controller import AccountsController
 import hrms
 from hrms.hr.utils import set_employee_name, share_doc_with_approver, validate_active_employee
 from hrms.mixins.pwa_notifications import PWANotificationsMixin
+
+
+ADDITIONAL_APPROVER_FIELDS = (
+	"custom_expense_approver_l2",
+	"custom_expense_approver_l3",
+	"custom_expense_approver_l4",
+)
 
 
 class InvalidExpenseApproverError(frappe.ValidationError):
@@ -52,6 +59,8 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 	def validate(self):
 		validate_active_employee(self.employee)
 		set_employee_name(self)
+		self.set_approval_status_from_workflow()
+		self.validate_claim_details()
 		self.validate_sanctioned_amount()
 		self.calculate_total_amount()
 		self.validate_advances()
@@ -119,8 +128,24 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 
 	def on_update(self):
 		share_doc_with_approver(self, self.expense_approver)
+		self.share_with_other_approvers()
 		self.publish_update()
 		self.notify_approval_status()
+
+	def share_with_other_approvers(self):
+		"""L2-L4 approvers and the accountant act through the workflow too: give them access."""
+		for fieldname in (*ADDITIONAL_APPROVER_FIELDS, "custom_accountant"):
+			user = self.get(fieldname) if self.meta.has_field(fieldname) else None
+			if not user or frappe.has_permission(doc=self, ptype="submit", user=user):
+				continue
+			frappe.share.add_docshare(
+				self.doctype,
+				self.name,
+				user,
+				write=1,
+				submit=1,
+				flags={"ignore_share_permission": True},
+			)
 
 	def after_delete(self):
 		self.publish_update()
@@ -513,6 +538,90 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 			if flt(self.total_advance_amount, precision) > amount_with_taxes:
 				frappe.throw(_("Total advance amount cannot be greater than total sanctioned amount"))
 
+	def set_approval_status_from_workflow(self):
+		"""Keep Approval Status in step with the workflow state.
+
+		Approval Status is a permlevel 1 field, so saves by users without that level (the employee
+		submitting, or L2-L4 approvers without the Expense Approver role) reset it to its old value.
+		The workflow state is validated by the workflow itself, so its mapped value is trusted here.
+		"""
+		workflow_name = get_workflow_name(self.doctype)
+		if not workflow_name or not self.get("workflow_state"):
+			return
+		workflow = frappe.get_cached_doc("Workflow", workflow_name)
+		for state in workflow.states:
+			if state.state == self.workflow_state and state.update_field == "approval_status":
+				if not state.evaluate_as_expression:
+					self.approval_status = state.update_value
+				break
+
+	def validate_claim_details(self):
+		"""Claim Type / Expense Category rules used by the Expense Claim page.
+
+		The header Expense Category is the default for the items; each item may use any
+		category of the same Claim Type.
+		"""
+		if not self.claim_type:
+			return
+
+		if not self.expense_category:
+			frappe.throw(_("Expense Category is mandatory"))
+
+		categories = {}
+
+		def get_category(name):
+			if name not in categories:
+				category = frappe.db.get_value(
+					"Expense Claim Type",
+					name,
+					["claim_category", "sub_type_label", "sub_types", "requires_student_details"],
+					as_dict=True,
+				)
+				if category.claim_category and category.claim_category != self.claim_type:
+					frappe.throw(
+						_("Expense Category {0} is not a {1}").format(
+							frappe.bold(name), frappe.bold(_(self.claim_type))
+						)
+					)
+				category.sub_types = get_sub_types(category.sub_types)
+				categories[name] = category
+			return categories[name]
+
+		header = get_category(self.expense_category)
+		if header.sub_types and self.expense_sub_type not in header.sub_types:
+			frappe.throw(_("{0} is mandatory").format(_(header.sub_type_label or "Sub Type")))
+		if not header.sub_types:
+			self.expense_sub_type = None
+
+		for row in self.expenses:
+			row.expense_type = row.expense_type or self.expense_category
+			category = get_category(row.expense_type)
+			if not category.sub_types:
+				row.expense_sub_type = None
+				continue
+			if not row.expense_sub_type and row.expense_type == self.expense_category:
+				row.expense_sub_type = self.expense_sub_type
+			if row.expense_sub_type not in category.sub_types:
+				frappe.throw(
+					_("Row {0}: {1} is mandatory for {2}").format(
+						row.idx, _(category.sub_type_label or "Sub Type"), frappe.bold(row.expense_type)
+					)
+				)
+
+		self.requires_student_details = int(any(c.requires_student_details for c in categories.values()))
+		if self.requires_student_details:
+			for fieldname in ("student_name", "rm_name", "orientation_manager_name", "reason_for_cancellation"):
+				if not cstr(self.get(fieldname)).strip():
+					frappe.throw(_("{0} is mandatory").format(_(self.meta.get_label(fieldname))))
+			if self.total_fee_paid is None or flt(self.total_fee_paid) < 0:
+				frappe.throw(_("Total Fee Paid is mandatory (0 is allowed)"))
+
+		if not cstr(self.claim_description).strip():
+			frappe.throw(_("Description is mandatory"))
+
+		if not self.expected_approval_date:
+			self.expected_approval_date = add_days(getdate(self.posting_date or today()), 3)
+
 	def validate_sanctioned_amount(self):
 		for d in self.get("expenses"):
 			if flt(d.sanctioned_amount) > flt(d.amount):
@@ -526,6 +635,10 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 				expense.default_account = get_expense_claim_account(expense.expense_type, self.company)[
 					"account"
 				]
+
+
+def get_sub_types(sub_types: str | None) -> list[str]:
+	return [line.strip() for line in cstr(sub_types).splitlines() if line.strip()]
 
 
 def update_reimbursed_amount(doc):

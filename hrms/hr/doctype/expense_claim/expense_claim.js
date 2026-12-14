@@ -101,6 +101,17 @@ frappe.ui.form.on("Expense Claim", {
 	},
 
 	refresh: function (frm) {
+		// Blank new claims are created on the Expense Claim page; mapped ones (from advances etc.) stay here
+		if (frm.is_new() && !(frm.doc.expenses || []).some((d) => d.amount) && !frm.doc.advances?.length) {
+			frappe.set_route("expense-claim-view", "new");
+			return;
+		}
+		if (!frm.is_new()) {
+			frm.add_custom_button(__("Open Claim View"), () =>
+				frappe.set_route("expense-claim-view", frm.doc.name)
+			);
+		}
+
 		frm.trigger("toggle_fields");
 		frm.trigger("add_ledger_buttons");
 
