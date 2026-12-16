@@ -89,8 +89,8 @@ def update_customized_field_order():
 	frappe.db.set_value("Property Setter", setter.name, "value", json.dumps(order))
 
 
-def add_sidebar_links():
-	"""Add "New Expense Claim" below each sidebar link to the Expense Claim list."""
+def add_sidebar_links(doctype="Expense Claim", page=PAGE, label="New Expense Claim"):
+	"""Add a link to the page (e.g. "New Expense Claim") below each sidebar link to the doctype list."""
 	for item_doctype, parent_doctype in (
 		("Workspace Sidebar Item", "Workspace Sidebar"),
 		("Sidebar Item", "Sidebar"),
@@ -99,11 +99,11 @@ def add_sidebar_links():
 			continue
 		claim_links = frappe.get_all(
 			item_doctype,
-			filters={"link_type": "DocType", "link_to": "Expense Claim", "parenttype": parent_doctype},
+			filters={"link_type": "DocType", "link_to": doctype, "parenttype": parent_doctype},
 			fields=["parent", "idx", "indent", "child", "parentfield"],
 		)
 		for link in claim_links:
-			if frappe.db.exists(item_doctype, {"parent": link.parent, "link_to": PAGE}):
+			if frappe.db.exists(item_doctype, {"parent": link.parent, "link_to": page}):
 				continue
 			item = frappe.qb.DocType(item_doctype)
 			(
@@ -120,9 +120,9 @@ def add_sidebar_links():
 					"parentfield": link.parentfield,
 					"idx": link.idx + 1,
 					"type": "Link",
-					"label": "New Expense Claim",
+					"label": label,
 					"link_type": "Page",
-					"link_to": PAGE,
+					"link_to": page,
 					"icon": "plus",
 					"indent": link.indent,
 					"child": link.child,

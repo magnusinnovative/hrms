@@ -51,13 +51,26 @@ class HRDashboard {
 		this.page.add_menu_item(__("Monthly Attendance Sheet"), () =>
 			frappe.set_route("query-report", "Monthly Attendance Sheet"),
 		);
+		this.page.add_menu_item(__("Employee Checkin Report"), () => {
+			// open the punch in / punch out report with the dashboard's filters
+			const f = this.get_filters();
+			frappe.route_options = Object.fromEntries(
+				["from_date", "to_date", "company", "employee", "department", "branch"]
+					.filter((key) => f[key])
+					.map((key) => [key, f[key]]),
+			);
+			frappe.set_route("query-report", "Employee Checkin Report");
+		});
 		this.page.add_menu_item(__("Expense Claims"), () => frappe.set_route("List", "Expense Claim"));
 		this.page.add_menu_item(__("Employee Advances"), () => frappe.set_route("List", "Employee Advance"));
 
 		$(this.page.main).on("click", "[data-route]", (e) => {
-			const { doctype, filters } = JSON.parse(decodeURIComponent($(e.currentTarget).attr("data-route")));
+			const { doctype, filters, report } = JSON.parse(
+				decodeURIComponent($(e.currentTarget).attr("data-route")),
+			);
 			frappe.route_options = filters;
-			frappe.set_route("List", doctype);
+			if (report) frappe.set_route("query-report", report);
+			else frappe.set_route("List", doctype);
 		});
 
 		// re-color the charts when the desk theme is switched
@@ -188,55 +201,65 @@ class HRDashboard {
 	}
 
 	make_layout() {
+		const section = (no, title, cls = "") =>
+			`<div class="aa-section-title aa-numbered ${cls}"><span class="aa-section-no">${no}</span>${title}</div>`;
 		this.$body = $(`
 			<div class="attendance-analytics">
-				<div class="aa-section-title"></div>
+				<div class="aa-section-title aa-today-title"></div>
 				<div class="aa-tiles aa-today"></div>
-				<div class="aa-section-title aa-range-title"></div>
-				<div class="aa-tiles aa-kpis"></div>
+
+				${section("01", __("Attendance Summary"))}
+				<div class="aa-section-sub aa-range-title"></div>
+				<div class="aa-tiles aa-summary"></div>
+				<div class="aa-hint">${__(
+					"Present includes Work From Home. Absent includes working days with no attendance marked. Averages are per day over the days counted in the selected dates.",
+				)}</div>
+
+				${section("02", __("Attendance Performance"))}
 				<div class="aa-grid">
-					<div class="aa-card aa-span-2">
-						<div class="aa-card-title">${__("Daily Attendance")}</div>
-						<div class="aa-card-subtitle">${__("Employees per status for each day")}</div>
-						<div class="aa-chart aa-daily-chart"></div>
+					<div class="aa-card">
+						<div class="aa-card-title">${__("Attendance Rate")}</div>
+						<div class="aa-card-subtitle">${__("For the selected dates")}</div>
+						<div class="aa-rate"></div>
 					</div>
 					<div class="aa-card">
-						<div class="aa-card-title">${__("Status Split")}</div>
-						<div class="aa-card-subtitle">${__("Share of employee-days in the range")}</div>
-						<div class="aa-chart aa-split-chart"></div>
-					</div>
-					<div class="aa-card aa-span-3">
 						<div class="aa-table-header">
-							<div>
-								<div class="aa-card-title aa-breakdown-title"></div>
-								<div class="aa-card-subtitle">${__("Attendance counts per group for the selected range")}</div>
-							</div>
+							<div class="aa-card-title aa-percent-title"></div>
 							<div class="aa-group-by"></div>
 						</div>
-						<div class="aa-chart aa-breakdown-chart"></div>
-						<div class="aa-table-wrapper aa-breakdown-table"></div>
+						<div class="aa-card-subtitle">${__("Attendance rate per group")}</div>
+						<div class="aa-group-percent aa-scroll"></div>
 					</div>
 					<div class="aa-card">
-						<div class="aa-card-title aa-percent-title"></div>
-						<div class="aa-card-subtitle">${__(
-							"(Present + WFH + ½ Half Day) ÷ (working days − leave days)",
-						)}</div>
-						<div class="aa-group-percent"></div>
+						<div class="aa-card-title">${__("Month-wise Attendance %")}</div>
+						<div class="aa-card-subtitle">${__("Average attendance rate of each month")}</div>
+						<div class="aa-chart aa-monthly-chart"></div>
 					</div>
-					<div class="aa-card aa-span-2">
-						<div class="aa-card-title">${__("Late Entries & Early Exits")}</div>
-						<div class="aa-card-subtitle">${__("Count of attendance records per day")}</div>
-						<div class="aa-chart aa-exceptions-chart"></div>
+					<div class="aa-card aa-span-3">
+						<div class="aa-card-title">${__("Daily Attendance Trend")}</div>
+						<div class="aa-card-subtitle">${__("Employees present and absent on each day")}</div>
+						<div class="aa-chart aa-daily-chart"></div>
 					</div>
 				</div>
+
+				${section("03", __("Biometric Activity"))}
+				<div class="aa-tiles aa-punches"></div>
+
+				${section("04", __("Leave Management"))}
+				<div class="aa-tiles aa-leaves"></div>
+
+				${section("05", "", "aa-breakdown-title")}
+				<div class="aa-card">
+					<div class="aa-card-subtitle">${__("Attendance per group for the selected dates")}</div>
+					<div class="aa-table-wrapper aa-breakdown-table"></div>
+				</div>
+
+				${section("06", __("Employee-wise Attendance"))}
 				<div class="aa-card">
 					<div class="aa-table-header">
-						<div>
-							<div class="aa-card-title">${__("Employee Summary")}</div>
-							<div class="aa-card-subtitle">${__(
-								"Click a column to sort, an employee to open their attendance",
-							)}</div>
-						</div>
+						<div class="aa-card-subtitle">${__(
+							"Click a column to sort, an employee to open their attendance",
+						)}</div>
 						<input type="search" class="form-control input-xs aa-search" placeholder="${__(
 							"Search employee",
 						)}">
@@ -274,7 +297,6 @@ class HRDashboard {
 			this.render_table();
 		});
 	}
-
 	refresh() {
 		const filters = this.get_filters();
 		if (!filters.from_date || !filters.to_date || !this.$exp) return;
@@ -308,19 +330,30 @@ class HRDashboard {
 	}
 
 	render() {
+		// Present = Present + Work From Home; Absent = Absent + working days with no attendance
+		const add_totals = (r) => {
+			r.present_days = (r.Present || 0) + (r["Work From Home"] || 0);
+			r.absent_days = (r.Absent || 0) + (r.not_marked || 0);
+		};
+		add_totals(this.data.kpis);
+		this.data.employees.forEach(add_totals);
+		Object.values(this.data.breakdowns).forEach((groups) => groups.forEach(add_totals));
+
 		this.render_tiles();
-		this.render_daily_chart();
-		this.render_split_chart();
-		this.render_breakdown();
+		this.render_rate();
 		this.render_group_percent();
-		this.render_exceptions_chart();
+		this.render_monthly_chart();
+		this.render_daily_chart();
+		this.render_punches();
+		this.render_leaves();
+		this.render_breakdown();
 		this.render_table();
 	}
 
 	// ---------- tiles ----------
 
-	route(doctype, filters) {
-		return encodeURIComponent(JSON.stringify({ doctype, filters }));
+	route(doctype, filters, report) {
+		return encodeURIComponent(JSON.stringify({ doctype, filters, report }));
 	}
 
 	tile({ label, value, note, series, route, hero }) {
@@ -334,105 +367,208 @@ class HRDashboard {
 			</div>`;
 	}
 
+	fmt(n, decimals = 0) {
+		return format_number(n || 0, null, decimals);
+	}
+
+	pct(n) {
+		return n === null || n === undefined ? "—" : `${format_number(n, null, 1)}%`;
+	}
+
+	att_filters(status) {
+		const f = this.get_filters();
+		const { from_date, to_date } = this.data.filters;
+		const out = { attendance_date: ["between", [from_date, to_date]], docstatus: 1 };
+		if (status) out.status = status;
+		if (f.company) out.company = f.company;
+		if (f.department) out.department = f.department;
+		if (f.employee) out.employee = f.employee;
+		else if (f.branch || f.designation || f.employment_type)
+			out.employee = ["in", this.data.employees.map((e) => e.employee)];
+		return out;
+	}
+
 	render_tiles() {
 		const { kpis, today, filters } = this.data;
-		const f = this.get_filters();
-		const date_range = ["between", [filters.from_date, filters.to_date]];
-		const att_filters = (status) => {
-			const out = { attendance_date: date_range, docstatus: 1, status };
-			if (f.company) out.company = f.company;
-			if (f.department) out.department = f.department;
-			if (f.employee) out.employee = f.employee;
-			else if (f.branch || f.designation || f.employment_type)
-				out.employee = ["in", this.data.employees.map((e) => e.employee)];
-			return out;
-		};
-		const fmt = (n) => format_number(n, null, 0);
-		const pct = (n) => (n === null || n === undefined ? "—" : `${format_number(n, null, 1)}%`);
-		const of_active = (n) => __("of {0} active", [fmt(today.active)]);
+		const fmt = (n, d) => this.fmt(n, d);
 
 		this.$body
-			.find(".aa-section-title")
-			.first()
+			.find(".aa-today-title")
 			.text(__("Today · {0}", [frappe.datetime.str_to_user(today.date)]));
-		this.$body
-			.find(".aa-today")
-			.html(
-				[
-					this.tile({ label: __("Checked In"), value: fmt(today.checked_in), note: of_active(today.checked_in) }),
-					this.tile({
-						label: __("Not Checked In"),
-						value: fmt(today.not_checked_in),
-						note: __("working today, no check-in yet"),
-					}),
-					this.tile({ label: __("On Leave"), value: fmt(today.on_leave) }),
-					this.tile({ label: __("Holiday"), value: fmt(today.holiday) }),
-				].join(""),
-			);
+		this.$body.find(".aa-today").html(
+			[
+				this.tile({
+					label: __("Checked In"),
+					value: fmt(today.checked_in),
+					note: __("of {0} active", [fmt(today.active)]),
+				}),
+				this.tile({
+					label: __("Not Checked In"),
+					value: fmt(today.not_checked_in),
+					note: __("working today, no check-in yet"),
+				}),
+				this.tile({ label: __("On Leave"), value: fmt(today.on_leave) }),
+				this.tile({ label: __("Holiday"), value: fmt(today.holiday) }),
+			].join(""),
+		);
 
 		this.$body
 			.find(".aa-range-title")
 			.text(
-				__("{0} to {1} · {2} employees", [
+				__("{0} to {1} · {2} employees · {3} days counted", [
 					frappe.datetime.str_to_user(filters.from_date),
 					frappe.datetime.str_to_user(filters.to_date),
 					fmt(kpis.employees),
+					fmt(kpis.days),
 				]),
 			);
 
-		const status_tile = (series, value) =>
-			this.tile({
-				label: series.label,
-				value: fmt(value),
-				series,
-				route: this.route("Attendance", att_filters(series.key)),
-			});
+		const days = kpis.days || 0;
+		const per_day = (total) => (days ? total / days : 0);
+		const share = (total) =>
+			kpis.employees && days ? `${format_number((per_day(total) / kpis.employees) * 100, null, 0)}%` : "—";
 
-		this.$body.find(".aa-kpis").html(
+		this.$body.find(".aa-summary").html(
 			[
 				this.tile({
-					label: __("Attendance %"),
-					value: pct(kpis.attendance_percent),
-					note: __("{0} working days", [fmt(kpis.working_days)]),
+					label: __("Avg Present / Day"),
+					value: fmt(per_day(kpis.present_days), 1),
+					note: __("{0} of employees · {1} present days in total", [
+						share(kpis.present_days),
+						fmt(kpis.present_days),
+					]),
+					series: STATUS_SERIES[0],
+					route: this.route("Attendance", this.att_filters(["in", ["Present", "Work From Home"]])),
 					hero: true,
 				}),
-				status_tile(STATUS_SERIES[0], kpis["Present"]),
-				status_tile(STATUS_SERIES[1], kpis["Work From Home"]),
-				status_tile(STATUS_SERIES[2], kpis["Half Day"]),
-				status_tile(STATUS_SERIES[3], kpis["On Leave"]),
-				status_tile(STATUS_SERIES[4], kpis["Absent"]),
 				this.tile({
-					label: STATUS_SERIES[5].label,
-					value: fmt(kpis.not_marked),
-					series: STATUS_SERIES[5],
-					note: __("working days without attendance"),
+					label: __("Avg Absent / Day"),
+					value: fmt(per_day(kpis.absent_days), 1),
+					note: __("{0} of employees · {1} absent days ({2} not marked)", [
+						share(kpis.absent_days),
+						fmt(kpis.absent_days),
+						fmt(kpis.not_marked),
+					]),
+					series: STATUS_SERIES[4],
+					hero: true,
+				}),
+				this.tile({
+					label: __("Half Day"),
+					value: fmt(kpis["Half Day"]),
+					note: __("days in total"),
+					series: STATUS_SERIES[2],
+					route: this.route("Attendance", this.att_filters("Half Day")),
+				}),
+				this.tile({
+					label: __("On Leave"),
+					value: fmt(kpis["On Leave"]),
+					note: __("days in total"),
+					series: STATUS_SERIES[3],
+					route: this.route("Attendance", this.att_filters("On Leave")),
 				}),
 				this.tile({
 					label: __("Late Entries"),
 					value: fmt(kpis.late_entry),
 					series: EXCEPTION_SERIES[0],
-					route: this.route("Attendance", { ...att_filters(), status: undefined, late_entry: 1 }),
+					route: this.route("Attendance", { ...this.att_filters(), late_entry: 1 }),
 				}),
 				this.tile({
 					label: __("Early Exits"),
 					value: fmt(kpis.early_exit),
 					series: EXCEPTION_SERIES[1],
-					route: this.route("Attendance", { ...att_filters(), status: undefined, early_exit: 1 }),
-				}),
-				this.tile({
-					label: __("Pending Requests"),
-					value: fmt(kpis.pending_requests),
-					note: __("attendance requests awaiting approval"),
-					route: this.route("Attendance Request", {
-						docstatus: 0,
-						...(f.employee ? { employee: f.employee } : {}),
-					}),
+					route: this.route("Attendance", { ...this.att_filters(), early_exit: 1 }),
 				}),
 			].join(""),
 		);
 	}
 
-	// ---------- charts ----------
+	// ---------- performance ----------
+
+	render_rate() {
+		const { kpis } = this.data;
+		const value = kpis.attendance_percent;
+		const r = 52;
+		const circumference = 2 * Math.PI * r;
+		const filled = value === null ? 0 : (Math.min(value, 100) / 100) * circumference;
+		const legend = [
+			[STATUS_SERIES[0], __("Present"), kpis.present_days],
+			[STATUS_SERIES[2], __("Half Day"), kpis["Half Day"]],
+			[STATUS_SERIES[4], __("Absent"), kpis.absent_days],
+			[STATUS_SERIES[3], __("On Leave"), kpis["On Leave"]],
+		];
+		this.$body.find(".aa-rate").html(`
+			<div class="aa-ring">
+				<svg viewBox="0 0 128 128" role="img" aria-label="${__("Attendance rate {0}", [this.pct(value)])}">
+					<circle cx="64" cy="64" r="${r}" fill="none" stroke="var(--subtle-fg)" stroke-width="12"></circle>
+					<circle cx="64" cy="64" r="${r}" fill="none" stroke="${this.color(STATUS_SERIES[0])}"
+						stroke-width="12" stroke-linecap="round" transform="rotate(-90 64 64)"
+						stroke-dasharray="${filled} ${circumference}"></circle>
+				</svg>
+				<div class="aa-ring-label">
+					<div class="aa-ring-value">${this.pct(value)}</div>
+					<div class="aa-ring-caption">${__("Attendance")}</div>
+				</div>
+			</div>
+			<div class="aa-rate-legend">${legend
+				.map(
+					([s, label, n]) => `<div><span class="aa-dot" style="background:${this.color(s)}"></span>
+					${label}<b>${this.fmt(n)}</b></div>`,
+				)
+				.join("")}</div>
+			<div class="aa-hint">${__("(Present + ½ Half Day) ÷ (working days − leave days)")}</div>
+		`);
+	}
+
+	render_group_percent() {
+		const label = this.group_by_labels[this.group_by];
+		this.$body.find(".aa-percent-title").text(__("{0}-wise Attendance", [label]));
+		const $el = this.$body.find(".aa-group-percent");
+		const groups = [...(this.data.breakdowns[this.group_by] || [])].sort(
+			(a, b) => (b.attendance_percent ?? -1) - (a.attendance_percent ?? -1),
+		);
+		if (!groups.length) return this.empty($el);
+
+		const bar_color = this.color(STATUS_SERIES[0]);
+		$el.html(
+			groups
+				.map((g) => {
+					const pct = g.attendance_percent;
+					const width = pct === null ? 0 : Math.max(0, Math.min(pct, 100));
+					const tip = __("{0}: {1} employees, {2} present days, {3} absent days", [
+						g.name,
+						g.employees,
+						g.present_days,
+						g.absent_days,
+					]);
+					return `
+						<div class="aa-bar-row" title="${frappe.utils.escape_html(tip)}">
+							<div class="aa-bar-label">${frappe.utils.escape_html(g.name)}</div>
+							<div class="aa-bar-track"><div class="aa-bar" style="width:${width}%;background:${bar_color}"></div></div>
+							<div class="aa-bar-value">${this.pct(pct)}</div>
+						</div>`;
+				})
+				.join(""),
+		);
+	}
+
+	render_monthly_chart() {
+		const el = this.$body.find(".aa-monthly-chart")[0];
+		const months = (this.data.monthly || []).filter((m) => m.marked);
+		if (!months.length) return this.empty(el, __("No attendance marked in these months"));
+		$(el).empty();
+		new frappe.Chart(el, {
+			type: "bar",
+			height: 220,
+			data: {
+				labels: months.map((m) => moment(m.month, "YYYY-MM").format("MMM YY")),
+				datasets: [{ name: __("Attendance %"), values: months.map((m) => m.attendance_percent || 0) }],
+			},
+			colors: [this.color(STATUS_SERIES[0])],
+			barOptions: { spaceRatio: 0.5 },
+			axisOptions: { xAxisMode: "tick", yAxisMode: "span" },
+			tooltipOptions: { formatTooltipY: (v) => `${format_number(v, null, 1)}%` },
+		});
+	}
 
 	labels() {
 		return this.data.daily.labels.map((d) => moment(d).format("D MMM"));
@@ -445,204 +581,166 @@ class HRDashboard {
 	render_daily_chart() {
 		const el = this.$body.find(".aa-daily-chart")[0];
 		const { datasets } = this.data.daily;
-		const series = STATUS_SERIES.filter((s) => datasets[s.key].some((v) => v));
-		if (!series.length) return this.empty(el);
-
-		$(el).empty();
-		new frappe.Chart(el, {
-			type: "bar",
-			height: 280,
-			data: {
-				labels: this.labels(),
-				datasets: series.map((s) => ({ name: s.label, values: datasets[s.key] })),
-			},
-			colors: series.map((s) => this.color(s)),
-			barOptions: { stacked: 1, spaceRatio: 0.35 },
-			axisOptions: { xIsSeries: 1, xAxisMode: "tick", yAxisMode: "span", shortenYAxisNumbers: 1 },
-			tooltipOptions: { formatTooltipY: (v) => __("{0} employees", [v]) },
-		});
-	}
-
-	render_split_chart() {
-		const $el = this.$body.find(".aa-split-chart");
-		const { kpis } = this.data;
-		const values = { ...kpis, "Not Marked": kpis.not_marked };
-		const series = STATUS_SERIES.filter((s) => values[s.key]);
-		const total = series.reduce((sum, s) => sum + values[s.key], 0);
-		if (!total) return this.empty($el);
-
-		const pct = (s) => (values[s.key] / total) * 100;
-		const tip = (s) =>
-			frappe.utils.escape_html(
-				`${s.label}: ${values[s.key]} ${__("employee-days")} (${format_number(pct(s), null, 1)}%)`,
-			);
-		$el.html(`
-			<div class="aa-split-bar">
-				${series
-					.map(
-						(s) =>
-							`<div class="aa-split-segment" title="${tip(s)}" style="flex:${values[s.key]};background:${this.color(s)}"></div>`,
-					)
-					.join("")}
-			</div>
-			<div class="aa-split-legend">
-				${series
-					.map(
-						(s) => `
-						<div class="aa-split-row" title="${tip(s)}">
-							<span class="aa-dot" style="background:${this.color(s)}"></span>
-							<span class="aa-split-label">${s.label}</span>
-							<span class="aa-split-count">${format_number(values[s.key], null, 0)}</span>
-							<span class="aa-split-pct">${format_number(pct(s), null, 1)}%</span>
-						</div>`,
-					)
-					.join("")}
-			</div>`);
-	}
-
-	render_exceptions_chart() {
-		const el = this.$body.find(".aa-exceptions-chart")[0];
-		const { datasets } = this.data.daily;
-		if (!EXCEPTION_SERIES.some((s) => datasets[s.key].some((v) => v))) {
-			return this.empty(el, __("No late entries or early exits in this range"));
-		}
+		const sum = (keys, i) => keys.reduce((s, k) => s + (datasets[k][i] || 0), 0);
+		const present = datasets.Present.map((_, i) => sum(["Present", "Work From Home"], i));
+		const absent = datasets.Present.map((_, i) => sum(["Absent", "Not Marked"], i));
+		if (!present.some((v) => v) && !absent.some((v) => v)) return this.empty(el);
 
 		$(el).empty();
 		new frappe.Chart(el, {
 			type: "line",
-			height: 220,
+			height: 240,
 			data: {
 				labels: this.labels(),
-				datasets: EXCEPTION_SERIES.map((s) => ({ name: s.label, values: datasets[s.key] })),
+				datasets: [
+					{ name: __("Present"), values: present },
+					{ name: __("Absent"), values: absent },
+				],
 			},
-			colors: EXCEPTION_SERIES.map((s) => this.color(s)),
+			colors: [this.color(STATUS_SERIES[0]), this.color(STATUS_SERIES[4])],
 			lineOptions: { regionFill: 0, hideDots: 0, dotSize: 4 },
 			axisOptions: { xIsSeries: 1, xAxisMode: "tick", yAxisMode: "span" },
 			tooltipOptions: { formatTooltipY: (v) => __("{0} employees", [v]) },
 		});
 	}
 
+	// ---------- biometric & leave ----------
+
+	render_punches() {
+		const { punches, kpis, filters } = this.data;
+		const f = this.get_filters();
+		const report_filters = {
+			from_date: filters.from_date,
+			to_date: filters.to_date,
+			...(f.company ? { company: f.company } : {}),
+			...(f.employee ? { employee: f.employee } : {}),
+			...(f.department ? { department: f.department } : {}),
+			...(f.branch ? { branch: f.branch } : {}),
+		};
+		this.$body.find(".aa-punches").html(
+			[
+				this.tile({
+					label: __("Employees Punched"),
+					value: this.fmt(punches.employees_punched),
+					note: __("of {0} employees", [this.fmt(kpis.employees)]),
+					route: this.route(null, report_filters, "Employee Checkin Report"),
+				}),
+				this.tile({
+					label: __("Total Punches"),
+					value: this.fmt(punches.total_punches),
+					note: __("check-ins and check-outs"),
+					route: this.route(null, report_filters, "Employee Checkin Report"),
+				}),
+				this.tile({
+					label: __("Missing Punch Out"),
+					value: this.fmt(punches.missing_punch_out),
+					note: __("days with a punch in but no punch out"),
+					route: this.route(
+						null,
+						{ ...report_filters, status: "Missing Punch Out" },
+						"Employee Checkin Report",
+					),
+				}),
+			].join(""),
+		);
+	}
+
+	render_leaves() {
+		const { leaves, kpis, filters } = this.data;
+		const f = this.get_filters();
+		const leave_filters = (status) => ({
+			status,
+			from_date: ["<=", filters.to_date],
+			to_date: [">=", filters.from_date],
+			...(f.company ? { company: f.company } : {}),
+			...(f.employee ? { employee: f.employee } : {}),
+		});
+		this.$body.find(".aa-leaves").html(
+			[
+				this.tile({
+					label: __("Pending Leave Applications"),
+					value: this.fmt(leaves.Open),
+					note: __("waiting for approval"),
+					route: this.route("Leave Application", leave_filters("Open")),
+				}),
+				this.tile({
+					label: __("Approved Leaves"),
+					value: this.fmt(leaves.Approved),
+					route: this.route("Leave Application", leave_filters("Approved")),
+				}),
+				this.tile({
+					label: __("Rejected Leaves"),
+					value: this.fmt(leaves.Rejected),
+					route: this.route("Leave Application", leave_filters("Rejected")),
+				}),
+				this.tile({
+					label: __("Pending Attendance Requests"),
+					value: this.fmt(kpis.pending_requests),
+					note: __("waiting for approval"),
+					route: this.route("Attendance Request", {
+						docstatus: 0,
+						...(f.employee ? { employee: f.employee } : {}),
+					}),
+				}),
+			].join(""),
+		);
+	}
+
+	// ---------- tables ----------
+
+	summary_columns() {
+		return [
+			{ field: "present_days", label: __("Present"), num: 1 },
+			{ field: "absent_days", label: __("Absent"), num: 1 },
+			{ field: "Half Day", label: __("Half Day"), num: 1 },
+			{ field: "On Leave", label: __("On Leave"), num: 1 },
+			{ field: "late_entry", label: __("Late"), num: 1 },
+			{ field: "early_exit", label: __("Early Exit"), num: 1 },
+			{ field: "attendance_percent", label: __("Attendance %"), num: 1 },
+		];
+	}
+
 	render_breakdown() {
 		const label = this.group_by_labels[this.group_by];
-		this.$body.find(".aa-breakdown-title").text(__("Attendance by {0}", [label]));
+		this.$body
+			.find(".aa-breakdown-title")
+			.html(`<span class="aa-section-no">05</span>${__("{0}-wise Attendance Report", [label])}`);
 		const groups = this.data.breakdowns[this.group_by] || [];
-		const el = this.$body.find(".aa-breakdown-chart")[0];
-		const values = (g, key) => (key === "Not Marked" ? g.not_marked : g[key]);
-		const series = STATUS_SERIES.filter((s) => groups.some((g) => values(g, s.key)));
-
-		if (!series.length) {
-			this.empty(el);
-		} else {
-			$(el).empty();
-			new frappe.Chart(el, {
-				type: "bar",
-				height: 260,
-				data: {
-					labels: groups.map((g) => g.name),
-					datasets: series.map((s) => ({ name: s.label, values: groups.map((g) => values(g, s.key)) })),
-				},
-				colors: series.map((s) => this.color(s)),
-				barOptions: { stacked: 1, spaceRatio: 0.5 },
-				axisOptions: { xAxisMode: "tick", yAxisMode: "span", shortenYAxisNumbers: 1 },
-				tooltipOptions: { formatTooltipY: (v) => __("{0} employee-days", [v]) },
-			});
-		}
-
-		const columns = [
-			["employees", __("Employees")],
-			["working_days", __("Working Days")],
-			["Present", __("Present")],
-			["Work From Home", __("WFH")],
-			["Half Day", __("Half Day")],
-			["On Leave", __("On Leave")],
-			["Absent", __("Absent")],
-			["not_marked", __("Not Marked")],
-			["late_entry", __("Late")],
-			["early_exit", __("Early Exit")],
-			["attendance_percent", __("Attendance %")],
-		];
+		const columns = [{ field: "employees", label: __("Employees"), num: 1 }, ...this.summary_columns()];
 		const totals = {};
-		columns.forEach(([key]) => (totals[key] = groups.reduce((sum, g) => sum + (g[key] || 0), 0)));
-		const cell = (row, key) =>
-			key === "attendance_percent"
-				? row[key] === null || row[key] === undefined
-					? "—"
-					: `${format_number(row[key], null, 1)}%`
-				: format_number(row[key] || 0, null, 0);
+		columns.forEach(({ field }) => (totals[field] = groups.reduce((sum, g) => sum + (g[field] || 0), 0)));
+		totals.attendance_percent = this.data.kpis.attendance_percent;
+		const cell = (row, field) =>
+			field === "attendance_percent" ? this.pct(row[field]) : this.fmt(row[field]);
 
 		this.$body.find(".aa-breakdown-table").html(
 			groups.length
 				? `<table class="table aa-table aa-static">
 					<thead><tr><th>${label}</th>${columns
-						.map(([, l]) => `<th class="text-right">${l}</th>`)
+						.map((c) => `<th class="text-right">${c.label}</th>`)
 						.join("")}</tr></thead>
 					<tbody>${groups
 						.map(
 							(g) =>
 								`<tr><td>${frappe.utils.escape_html(g.name)}</td>${columns
-									.map(([key]) => `<td class="text-right">${cell(g, key)}</td>`)
+									.map((c) => `<td class="text-right">${cell(g, c.field)}</td>`)
 									.join("")}</tr>`,
 						)
 						.join("")}</tbody>
 					<tfoot><tr><td>${__("Total")}</td>${columns
-						.map(([key]) =>
-							key === "attendance_percent"
-								? `<td class="text-right">${cell(this.data.kpis, key)}</td>`
-								: `<td class="text-right">${cell(totals, key)}</td>`,
-						)
+						.map((c) => `<td class="text-right">${cell(totals, c.field)}</td>`)
 						.join("")}</tr></tfoot>
 				</table>`
-				: "",
+				: `<div class="aa-empty">${__("No attendance in this range")}</div>`,
 		);
 	}
-
-	render_group_percent() {
-		const label = this.group_by_labels[this.group_by];
-		this.$body.find(".aa-percent-title").text(__("Attendance % by {0}", [label]));
-		const $el = this.$body.find(".aa-group-percent");
-		const groups = this.data.breakdowns[this.group_by] || [];
-		if (!groups.length) return this.empty($el);
-
-		const bar_color = this.color(STATUS_SERIES[0]);
-		$el.html(
-			groups
-				.map((g) => {
-					const pct = g.attendance_percent;
-					const width = pct === null ? 0 : Math.max(0, Math.min(pct, 100));
-					const tip = __("{0}: {1} employees, {2} absent, {3} not marked", [
-						g.name,
-						g.employees,
-						g.Absent,
-						g.not_marked,
-					]);
-					return `
-						<div class="aa-bar-row" title="${frappe.utils.escape_html(tip)}">
-							<div class="aa-bar-label">${frappe.utils.escape_html(g.name)}</div>
-							<div class="aa-bar-track"><div class="aa-bar" style="width:${width}%;background:${bar_color}"></div></div>
-							<div class="aa-bar-value">${pct === null ? "—" : format_number(pct, null, 1) + "%"}</div>
-						</div>`;
-				})
-				.join(""),
-		);
-	}
-
-	// ---------- table ----------
 
 	render_table() {
 		const columns = [
 			{ field: "employee_name", label: __("Employee") },
 			{ field: "branch", label: __("Branch") },
 			{ field: "department", label: __("Department") },
-			{ field: "working_days", label: __("Working Days"), num: 1 },
-			{ field: "Present", label: __("Present"), num: 1 },
-			{ field: "Work From Home", label: __("WFH"), num: 1 },
-			{ field: "Half Day", label: __("Half Day"), num: 1 },
-			{ field: "On Leave", label: __("On Leave"), num: 1 },
-			{ field: "Absent", label: __("Absent"), num: 1 },
-			{ field: "not_marked", label: __("Not Marked"), num: 1 },
-			{ field: "late_entry", label: __("Late"), num: 1 },
-			{ field: "early_exit", label: __("Early Exit"), num: 1 },
-			{ field: "attendance_percent", label: __("Attendance %"), num: 1 },
+			...this.summary_columns(),
 		];
 		const { field, asc } = this.sort;
 		const rows = this.data.employees
@@ -683,11 +781,9 @@ class HRDashboard {
 							return `<td>${frappe.utils.escape_html(r[c.field] || "—")}</td>`;
 						}
 						if (c.field === "attendance_percent") {
-							return `<td class="text-right">${
-								r.attendance_percent === null ? "—" : format_number(r.attendance_percent, null, 1) + "%"
-							}</td>`;
+							return `<td class="text-right">${this.pct(r.attendance_percent)}</td>`;
 						}
-						return `<td class="text-right">${r[c.field] || 0}</td>`;
+						return `<td class="text-right">${this.fmt(r[c.field])}</td>`;
 					})
 					.join("")}</tr>`;
 			})

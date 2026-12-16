@@ -10,7 +10,7 @@
 							</h2>
 							<img
 								v-else
-								:src="'/assets/hrms/images/magnus-logo.png'"
+								:src="'/assets/hrms/images/magnus_logo_black.png'"
 								alt="Magnus Institute of Technology"
 								class="h-9 w-auto"
 							/>

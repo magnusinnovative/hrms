@@ -97,6 +97,41 @@ class ExpenseClaimView {
 	}
 
 	// student details are needed when the claim or any item uses such a category
+	// Bills of an item: `bill_attachments` holds one file URL per line.
+	bills_of(row) {
+		const bills = (row.bill_attachments || "")
+			.split("\n")
+			.map((b) => b.trim())
+			.filter(Boolean);
+		if (!bills.length && row.bill_attachment) bills.push(row.bill_attachment);
+		return bills;
+	}
+
+	needs_travel_details(category_name, sub_type) {
+		const category = this.get_category(category_name);
+		return Boolean(sub_type && category?.travel_detail_sub_types?.includes(sub_type));
+	}
+
+	bill_links(row, small = false) {
+		const bills = this.bills_of(row);
+		if (!bills.length) return `<span class="text-muted">-</span>`;
+		return `<div class="ecv-bills ${small ? "small" : ""}">${bills
+			.map(
+				(url, i) => `<a href="${encodeURI(url)}" target="_blank" rel="noopener"
+					title="${frappe.utils.escape_html(url.split("/").pop())}">${frappe.utils.icon(
+					"paperclip",
+					"xs"
+				)} ${bills.length > 1 ? __("Bill {0}", [i + 1]) : __("Bill")}</a>`
+			)
+			.join("")}</div>`;
+	}
+
+	travel_text(row) {
+		if (!row.mode_of_travel && !flt(row.distance_km)) return "";
+		const parts = [row.mode_of_travel ? __(row.mode_of_travel) : "", flt(row.distance_km) ? `${flt(row.distance_km)} KM` : ""];
+		return `<div class="text-muted small">${frappe.utils.escape_html(parts.filter(Boolean).join(" · "))}</div>`;
+	}
+
 	get needs_student_details() {
 		const names = [this.claim.expense_category, ...(this.claim.expenses || []).map((r) => r.expense_type)];
 		return names.some((n) => this.get_category(n)?.requires_student_details);
@@ -402,16 +437,6 @@ class ExpenseClaimView {
 	}
 
 	expense_columns() {
-		const sub_labels = [
-			...new Set(
-				(this.claim.expenses || [])
-					.map((r) => this.get_category(r.expense_type)?.sub_type_label)
-					.concat(this.category?.sub_type_label)
-					.filter(Boolean)
-			),
-		];
-		const sub_label = sub_labels.length === 1 ? sub_labels[0] : "Sub Type";
-		const has_sub = sub_labels.length || this.claim.expenses.some((r) => r.expense_sub_type);
 		const cols = [{ key: "idx", label: "#" }, { key: "expense_date", label: __("Expense Date") }];
 
 		if (!this.editing) {
@@ -425,17 +450,14 @@ class ExpenseClaimView {
 			return cols;
 		}
 
-		if (this.is_company) {
-			cols.push({ key: "expense_type", label: __("Expense Category") });
-			if (has_sub) cols.push({ key: "expense_sub_type", label: __(sub_label || "Sub Type") });
-		}
+		cols.push({ key: "category", label: __("Expense Category") });
 		cols.push({ key: "description", label: __("Description") });
 		if (this.is_company) {
 			cols.push({ key: "payment_to", label: __("Payment To") });
 			cols.push({ key: "payment_mode", label: __("Cash or Bank") });
 		}
 		cols.push({ key: "amount", label: __("Amount ({0})", [this.currency || ""]), num: 1 });
-		cols.push({ key: "bill_attachment", label: __("Attachment") });
+		cols.push({ key: "bill_attachment", label: __("Bills") });
 		cols.push({ key: "action", label: __("Action") });
 		return cols;
 	}
@@ -454,15 +476,10 @@ class ExpenseClaimView {
 			case "category":
 				return `${esc(row.expense_type || this.claim.expense_category)}${
 					row.expense_sub_type ? `<div class="text-muted small">${esc(row.expense_sub_type)}</div>` : ""
-				}`;
+				}${this.travel_text(row)}`;
 			case "description_bill":
 				return `<div class="ecv-desc">${esc(frappe.utils.html2text(row.description || ""))}</div>${
-					row.bill_attachment
-						? `<a class="small" href="${encodeURI(row.bill_attachment)}" target="_blank" rel="noopener">${frappe.utils.icon(
-								"paperclip",
-								"xs"
-						  )} ${__("Bill")}</a>`
-						: ""
+					this.bills_of(row).length ? this.bill_links(row, true) : ""
 				}`;
 			case "payment":
 				return `${esc(row.payment_to) || "-"}${
@@ -471,13 +488,7 @@ class ExpenseClaimView {
 			case "amount":
 				return this.money(row.amount);
 			case "bill_attachment":
-				return row.bill_attachment
-					? `<a href="${encodeURI(row.bill_attachment)}" target="_blank" rel="noopener"
-							title="${esc(row.bill_attachment.split("/").pop())}">${frappe.utils.icon(
-							"paperclip",
-							"xs"
-					  )} ${__("View")}</a>`
-					: `<span class="text-muted">-</span>`;
+				return this.bill_links(row);
 			case "approval":
 				return `<div class="ecv-approval">${this.expense_cell(row, { key: "sanctioned_amount" }, idx)}${
 					this.reviewing
@@ -873,6 +884,7 @@ class ExpenseClaimView {
 					dialog.set_df_property("expense_sub_type", "reqd", sub_types.length ? 1 : 0);
 					if (!sub_types.includes(dialog.get_value("expense_sub_type")))
 						dialog.set_value("expense_sub_type", "");
+					toggle_travel();
 				},
 			},
 			{
@@ -894,6 +906,21 @@ class ExpenseClaimView {
 			default:
 				row.expense_sub_type ||
 				(row_category === this.claim.expense_category ? this.claim.expense_sub_type : ""),
+			onchange: () => dialog && toggle_travel(),
+		});
+		const show_travel = this.needs_travel_details(
+			row_category,
+			row.expense_sub_type ||
+				(row_category === this.claim.expense_category ? this.claim.expense_sub_type : "")
+		);
+		fields.push({
+			fieldname: "mode_of_travel",
+			fieldtype: "Select",
+			label: __("Mode of Travel"),
+			options: ["", "Bike", "Car", "Other"],
+			hidden: show_travel ? 0 : 1,
+			reqd: show_travel ? 1 : 0,
+			default: row.mode_of_travel,
 		});
 		fields.push({ fieldname: "col1", fieldtype: "Column Break" });
 		fields.push({
@@ -903,6 +930,15 @@ class ExpenseClaimView {
 			options: this.currency,
 			reqd: 1,
 			default: row.amount,
+		});
+		fields.push({
+			fieldname: "distance_km",
+			fieldtype: "Float",
+			label: __("KM Travelled"),
+			precision: 2,
+			hidden: show_travel ? 0 : 1,
+			reqd: show_travel ? 1 : 0,
+			default: row.distance_km,
 		});
 		if (this.is_company) {
 			fields.push({ fieldname: "sec1", fieldtype: "Section Break" });
@@ -931,13 +967,68 @@ class ExpenseClaimView {
 			reqd: 1,
 			default: frappe.utils.html2text(row.description || ""),
 		});
-		fields.push({
-			fieldname: "bill_attachment",
-			fieldtype: "Attach",
-			label: __("Bill / Receipt"),
-			reqd: 1,
-			default: row.bill_attachment,
-		});
+		fields.push({ fieldname: "bills_html", fieldtype: "HTML" });
+
+		let bills = this.bills_of(row);
+		const toggle_travel = () => {
+			const show = this.needs_travel_details(
+				dialog.get_value("expense_type"),
+				dialog.get_value("expense_sub_type")
+			);
+			["mode_of_travel", "distance_km"].forEach((f) => {
+				dialog.set_df_property(f, "hidden", show ? 0 : 1);
+				dialog.set_df_property(f, "reqd", show ? 1 : 0);
+			});
+		};
+		const render_bills = () => {
+			const $wrap = dialog.fields_dict.bills_html.$wrapper;
+			$wrap.html(`
+				<div class="ecv-bill-box">
+					<label class="control-label reqd">${__("Bills / Receipts")}</label>
+					<div class="ecv-bill-list">
+						${
+							bills.length
+								? bills
+										.map(
+											(url, i) => `<div class="ecv-bill-item">
+												<a href="${encodeURI(url)}" target="_blank" rel="noopener">${frappe.utils.icon(
+													"paperclip",
+													"xs"
+												)} ${frappe.utils.escape_html(decodeURIComponent(url.split("/").pop()))}</a>
+												<button class="btn btn-xs btn-default" data-remove-bill="${i}"
+													title="${__("Remove")}">${frappe.utils.icon("close", "xs")}</button>
+											</div>`
+										)
+										.join("")
+								: `<div class="text-muted small">${__("No bills attached yet")}</div>`
+						}
+					</div>
+					<button class="btn btn-xs btn-default" data-add-bill>
+						${frappe.utils.icon("upload", "xs")} ${__("Add Bills")}
+					</button>
+					<div class="text-muted small mt-1">${__("You can attach more than one bill (images or PDF).")}</div>
+				</div>`);
+			$wrap.find("[data-remove-bill]").on("click", (e) => {
+				e.preventDefault();
+				bills.splice(cint($(e.currentTarget).attr("data-remove-bill")), 1);
+				render_bills();
+			});
+			$wrap.find("[data-add-bill]").on("click", (e) => {
+				e.preventDefault();
+				new frappe.ui.FileUploader({
+					allow_multiple: true,
+					make_attachments_public: false,
+					restrictions: {
+						allowed_file_types: ["image/*", ".pdf"],
+						max_file_size: 10 * 1024 * 1024,
+					},
+					on_success: (file) => {
+						if (file?.file_url && !bills.includes(file.file_url)) bills.push(file.file_url);
+						render_bills();
+					},
+				});
+			});
+		};
 
 		dialog = new frappe.ui.Dialog({
 			title: idx === undefined ? __("Add Expense Item") : __("Edit Expense Item"),
@@ -949,8 +1040,22 @@ class ExpenseClaimView {
 					frappe.msgprint(__("Amount must be greater than zero"));
 					return;
 				}
+				const travel = this.needs_travel_details(values.expense_type, values.expense_sub_type);
+				if (travel && flt(values.distance_km) <= 0) {
+					frappe.msgprint(__("KM Travelled must be greater than zero"));
+					return;
+				}
+				if (!bills.length) {
+					frappe.msgprint(__("Attach at least one bill / receipt"));
+					return;
+				}
+				delete values.bills_html;
 				const updated = Object.assign({}, row, values, {
 					expense_sub_type: values.expense_sub_type || "",
+					mode_of_travel: travel ? values.mode_of_travel : "",
+					distance_km: travel ? flt(values.distance_km) : 0,
+					bill_attachments: bills.join("\n"),
+					bill_attachment: bills[0],
 					sanctioned_amount: values.amount,
 				});
 				if (idx === undefined) this.claim.expenses.push(updated);
@@ -960,6 +1065,7 @@ class ExpenseClaimView {
 			},
 		});
 		dialog.show();
+		render_bills();
 	}
 
 	upload_files() {
@@ -1013,6 +1119,11 @@ class ExpenseClaimView {
 			const rc = this.get_category(r.expense_type);
 			if (rc?.sub_types?.length && !r.expense_sub_type)
 				missing.push(__("Row {0}: {1}", [i + 1, __(rc.sub_type_label || "Sub Type")]));
+			if (this.needs_travel_details(r.expense_type, r.expense_sub_type)) {
+				if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]));
+				if (flt(r.distance_km) <= 0) missing.push(__("Row {0}: {1}", [i + 1, __("KM Travelled")]));
+			}
+			if (!this.bills_of(r).length) missing.push(__("Row {0}: {1}", [i + 1, __("Bill / Receipt")]));
 		});
 		if (this.needs_student_details) {
 			STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {

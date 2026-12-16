@@ -1,0 +1,13 @@
+/* Magnus branding on website pages (login, forgot / update password):
+   black logo on the light theme, white on dark, whatever logo Website Settings points to. */
+.page-card-head img.app-logo {
+	content: url("/assets/hrms/images/magnus_logo_black.png");
+	max-height: 56px !important;
+	max-width: 100%;
+	width: auto;
+	background: transparent;
+}
+
+[data-theme="dark"] .page-card-head img.app-logo {
+	content: url("/assets/hrms/images/magnus_logo_white.png");
+}

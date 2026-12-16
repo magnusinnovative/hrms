@@ -60,6 +60,7 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 		validate_active_employee(self.employee)
 		set_employee_name(self)
 		self.set_approval_status_from_workflow()
+		self.sync_bill_attachments()
 		self.validate_claim_details()
 		self.validate_sanctioned_amount()
 		self.calculate_total_amount()
@@ -129,8 +130,41 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 	def on_update(self):
 		share_doc_with_approver(self, self.expense_approver)
 		self.share_with_other_approvers()
+		self.link_bill_files()
 		self.publish_update()
 		self.notify_approval_status()
+
+	def sync_bill_attachments(self):
+		"""Each item can carry several bills (`bill_attachments`, one file URL per line).
+
+		`bill_attachment` keeps the first one, so the standard form and older claims still work.
+		"""
+		for row in self.expenses:
+			bills = get_bill_urls(row.bill_attachments)
+			if row.bill_attachment and row.bill_attachment not in bills:
+				bills.insert(0, row.bill_attachment)
+			row.bill_attachments = "\n".join(bills) or None
+			row.bill_attachment = bills[0] if bills else None
+
+	def link_bill_files(self):
+		"""Attach uploaded bills to the claim, so everyone who can see the claim can open them.
+
+		Bills are uploaded before the claim is saved, so they start as unattached private files
+		that only the uploader could open.
+		"""
+		urls = {url for row in self.expenses for url in get_bill_urls(row.bill_attachments)}
+		if not urls:
+			return
+		files = frappe.get_all(
+			"File",
+			filters={"file_url": ["in", list(urls)], "attached_to_name": ["is", "not set"]},
+			fields=["name", "owner"],
+		)
+		for file in files:
+			if file.owner in (frappe.session.user, self.owner):
+				frappe.db.set_value(
+					"File", file.name, {"attached_to_doctype": self.doctype, "attached_to_name": self.name}
+				)
 
 	def share_with_other_approvers(self):
 		"""L2-L4 approvers and the accountant act through the workflow too: give them access."""
@@ -563,6 +597,10 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 		"""
 		if not self.claim_type:
 			return
+		if self.docstatus or cstr(self.get("workflow_state") or "Draft") != "Draft":
+			# details are checked while the employee edits the draft; claims already sent for
+			# approval must not fail on rules added later (e.g. a new sub type list)
+			return
 
 		if not self.expense_category:
 			frappe.throw(_("Expense Category is mandatory"))
@@ -574,7 +612,13 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 				category = frappe.db.get_value(
 					"Expense Claim Type",
 					name,
-					["claim_category", "sub_type_label", "sub_types", "requires_student_details"],
+					[
+						"claim_category",
+						"sub_type_label",
+						"sub_types",
+						"travel_detail_sub_types",
+						"requires_student_details",
+					],
 					as_dict=True,
 				)
 				if category.claim_category and category.claim_category != self.claim_type:
@@ -584,6 +628,7 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 						)
 					)
 				category.sub_types = get_sub_types(category.sub_types)
+				category.travel_detail_sub_types = get_sub_types(category.travel_detail_sub_types)
 				categories[name] = category
 			return categories[name]
 
@@ -598,15 +643,16 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 			category = get_category(row.expense_type)
 			if not category.sub_types:
 				row.expense_sub_type = None
-				continue
-			if not row.expense_sub_type and row.expense_type == self.expense_category:
-				row.expense_sub_type = self.expense_sub_type
-			if row.expense_sub_type not in category.sub_types:
-				frappe.throw(
-					_("Row {0}: {1} is mandatory for {2}").format(
-						row.idx, _(category.sub_type_label or "Sub Type"), frappe.bold(row.expense_type)
+			else:
+				if not row.expense_sub_type and row.expense_type == self.expense_category:
+					row.expense_sub_type = self.expense_sub_type
+				if row.expense_sub_type not in category.sub_types:
+					frappe.throw(
+						_("Row {0}: {1} is mandatory for {2}").format(
+							row.idx, _(category.sub_type_label or "Sub Type"), frappe.bold(row.expense_type)
+						)
 					)
-				)
+			self.validate_travel_details(row, category)
 
 		self.requires_student_details = int(any(c.requires_student_details for c in categories.values()))
 		if self.requires_student_details:
@@ -621,6 +667,17 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 
 		if not self.expected_approval_date:
 			self.expected_approval_date = add_days(getdate(self.posting_date or today()), 3)
+
+	def validate_travel_details(self, row, category):
+		"""Mode of Travel and KM are needed for sub types like Fuel Reimbursement."""
+		if row.expense_sub_type and row.expense_sub_type in category.travel_detail_sub_types:
+			if not row.mode_of_travel:
+				frappe.throw(_("Row {0}: Mode of Travel is mandatory for {1}").format(row.idx, row.expense_sub_type))
+			if flt(row.distance_km) <= 0:
+				frappe.throw(_("Row {0}: KM Travelled is mandatory for {1}").format(row.idx, row.expense_sub_type))
+		else:
+			row.mode_of_travel = None
+			row.distance_km = 0
 
 	def validate_sanctioned_amount(self):
 		for d in self.get("expenses"):
@@ -639,6 +696,15 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 
 def get_sub_types(sub_types: str | None) -> list[str]:
 	return [line.strip() for line in cstr(sub_types).splitlines() if line.strip()]
+
+
+def get_bill_urls(value: str | None) -> list[str]:
+	"""File URLs stored one per line, without duplicates."""
+	urls = []
+	for url in get_sub_types(value):
+		if url not in urls:
+			urls.append(url)
+	return urls
 
 
 def update_reimbursed_amount(doc):

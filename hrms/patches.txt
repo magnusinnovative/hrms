@@ -52,3 +52,8 @@ hrms.patches.v16_0.set_magnus_logo
 hrms.patches.v16_0.link_hr_dashboard_in_sidebars
 hrms.patches.v16_0.setup_expense_claim_page
 hrms.patches.v16_0.setup_multi_level_expense_approval
+hrms.patches.v16_0.setup_travel_allowance_types
+hrms.patches.v16_0.setup_employee_advance_page
+hrms.patches.v16_0.remove_employee_advance_approval_limit
+hrms.patches.v16_0.add_employee_checkin_report_to_sidebar
+hrms.patches.v16_0.update_magnus_logo

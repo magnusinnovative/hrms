@@ -3,7 +3,7 @@
 		<ion-content class="ion-padding">
 			<div class="flex h-screen w-screen flex-col justify-center bg-white">
 				<div class="flex flex-col mx-auto gap-3 items-center">
-					<img :src="'/assets/hrms/images/magnus-logo.png'" alt="Magnus Institute of Technology" class="h-14 w-auto" />
+					<img :src="'/assets/hrms/images/magnus_logo_black.png'" alt="Magnus Institute of Technology" class="h-14 w-auto" />
 					<div class="text-3xl font-semibold text-gray-900 text-center">
 						{{ __("Login to Magnus HR") }}
 					</div>

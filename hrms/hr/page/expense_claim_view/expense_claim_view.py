@@ -12,7 +12,7 @@ from frappe.utils import cint, cstr, flt, get_fullname, today
 
 import erpnext
 
-from hrms.hr.doctype.expense_claim.expense_claim import get_sub_types
+from hrms.hr.doctype.expense_claim.expense_claim import get_bill_urls, get_sub_types
 
 CHOOSE_EMPLOYEE_ROLES = ("HR Manager", "HR User", "System Manager")
 FULL_FORM_ROLES = ("HR Manager", "HR User", "System Manager", "Accounts User", "Accounts Manager")
@@ -37,7 +37,9 @@ ROW_FIELDS = (
 	"payment_to",
 	"payment_mode",
 	"amount",
-	"bill_attachment",
+	"mode_of_travel",
+	"distance_km",
+	"bill_attachments",
 )
 EMPLOYEE_FIELDS = (
 	"name",
@@ -99,11 +101,19 @@ def get_categories() -> list[dict]:
 	categories = frappe.get_all(
 		"Expense Claim Type",
 		filters={"claim_category": ["is", "set"]},
-		fields=["name", "claim_category", "sub_type_label", "sub_types", "requires_student_details"],
+		fields=[
+			"name",
+			"claim_category",
+			"sub_type_label",
+			"sub_types",
+			"travel_detail_sub_types",
+			"requires_student_details",
+		],
 		order_by="creation asc",
 	)
 	for category in categories:
 		category["sub_types"] = get_sub_types(category.sub_types)
+		category["travel_detail_sub_types"] = get_sub_types(category.travel_detail_sub_types)
 	return categories
 
 
@@ -143,25 +153,28 @@ def get_claim_details(doc) -> dict:
 		"can_edit": editable,
 		"can_review": reviewing,
 		"transitions": [] if editable else transitions,
-		"attachments": get_attachments(doc.name),
+		"attachments": get_attachments(doc),
 		"timeline": get_timeline(doc),
 		"approval_levels": get_approval_levels(doc, state),
 	}
 
 
-def get_attachments(name: str) -> list[dict]:
-	return frappe.get_all(
+def get_attachments(doc) -> list[dict]:
+	"""Supporting documents of the claim; bills are shown against their items instead."""
+	bills = {url for row in doc.expenses for url in get_bill_urls(row.bill_attachments)}
+	files = frappe.get_all(
 		"File",
-		filters={"attached_to_doctype": "Expense Claim", "attached_to_name": name},
+		filters={"attached_to_doctype": "Expense Claim", "attached_to_name": doc.name},
 		fields=["name", "file_name", "file_url", "file_size"],
 		order_by="creation asc",
 	)
+	return [f for f in files if f.file_url not in bills]
 
 
-def get_workflow_history(name: str) -> list[dict]:
+def get_workflow_history(name: str, doctype: str = "Expense Claim") -> list[dict]:
 	return frappe.get_all(
 		"Comment",
-		filters={"reference_doctype": "Expense Claim", "reference_name": name, "comment_type": "Workflow"},
+		filters={"reference_doctype": doctype, "reference_name": name, "comment_type": "Workflow"},
 		fields=["content", "owner", "creation"],
 		order_by="creation asc",
 	)
@@ -177,12 +190,12 @@ def get_timeline(doc) -> list[dict]:
 		}
 	]
 	previous = "Draft"
-	for entry in get_workflow_history(doc.name):
+	for entry in get_workflow_history(doc.name, doc.doctype):
 		state = entry.content
 		if previous == "Draft" and state.startswith("Pending"):
 			title = _("Submitted for Approval")
 		elif previous.startswith("Pending") and state != "Rejected":
-			title = _("{0} Approved").format(get_level_label(previous) or _("Claim"))
+			title = _("{0} Approved").format(get_level_label(previous) or _(doc.doctype))
 		else:
 			title = _(state)
 		timeline.append(
@@ -207,11 +220,15 @@ def get_level_label(state: str) -> str | None:
 	return f"L{match.group(1)}" if match else None
 
 
-def get_approval_levels(doc, state: str) -> list[dict]:
-	"""Approver levels set on the claim, with each level's status taken from the workflow history."""
+def get_approval_levels(doc, state: str, level_fields: tuple = LEVEL_FIELDS) -> list[dict]:
+	"""Approver levels set on the document, with each level's status taken from the workflow history.
+
+	`doc` is the document, or the Employee's approver values for a new one.
+	"""
 	acted = {}
 	previous = "Draft"
-	for entry in get_workflow_history(doc.name) if doc.get("name") else []:
+	history = get_workflow_history(doc.name, doc.doctype) if doc.get("doctype") and doc.get("name") else []
+	for entry in history:
 		level = get_level_label(previous)
 		if previous.startswith("Pending") and level:
 			acted[level] = {
@@ -226,7 +243,7 @@ def get_approval_levels(doc, state: str) -> list[dict]:
 	rejected = state == "Rejected"
 
 	levels = []
-	for idx, fieldname in enumerate(LEVEL_FIELDS, start=1):
+	for idx, fieldname in enumerate(level_fields, start=1):
 		approver = doc.get(fieldname)
 		level = f"L{idx}"
 		if not approver and level not in acted:
@@ -319,8 +336,8 @@ def set_accounting_defaults(doc):
 		row.cost_center = row.cost_center or cost_center
 
 
-def link_attachments(name: str, files: list[str]):
-	"""Attach files uploaded on the page before the claim existed."""
+def link_attachments(name: str, files: list[str], doctype: str = "Expense Claim"):
+	"""Attach files uploaded on the page before the document existed."""
 	for file_name in files:
 		file = frappe.db.get_value(
 			"File", file_name, ["owner", "attached_to_doctype", "attached_to_name"], as_dict=True
@@ -330,7 +347,7 @@ def link_attachments(name: str, files: list[str]):
 		if file.attached_to_doctype and file.attached_to_name:
 			continue
 		frappe.db.set_value(
-			"File", file_name, {"attached_to_doctype": "Expense Claim", "attached_to_name": name}
+			"File", file_name, {"attached_to_doctype": doctype, "attached_to_name": name}
 		)
 
 

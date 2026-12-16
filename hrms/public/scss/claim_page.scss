@@ -1,3 +1,4 @@
+// Styles for the Expense Claim and Employee Advance desk pages (.ecv-*)
 .ecv {
 	--ecv-accent: var(--green-600, #16794c);
 	--ecv-accent-bg: var(--green-50, #ecfdf3);
@@ -109,6 +110,14 @@
 }
 .ecv-grid-3 {
 	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ecv-grid-4 {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 991px) {
+	.ecv-grid-4 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 @media (max-width: 767px) {
 	.ecv-grid,
@@ -488,4 +497,37 @@
 }
 .ecv-approval .ecv-num {
 	width: 120px;
+}
+
+/* multiple bills per expense item */
+.ecv-bills {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	white-space: nowrap;
+}
+.ecv-bill-box {
+	border: 1px dashed var(--border-color);
+	border-radius: var(--border-radius-md);
+	padding: 10px 12px;
+}
+.ecv-bill-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 6px 0 10px;
+}
+.ecv-bill-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 8px;
+	border-radius: var(--border-radius-sm);
+	background: var(--subtle-fg);
+}
+.ecv-bill-item a {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

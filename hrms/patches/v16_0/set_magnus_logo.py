@@ -1,6 +1,6 @@
 import frappe
 
-LOGO = "/assets/hrms/images/magnus-logo.png"
+LOGO = "/assets/hrms/images/magnus_logo_black.png"
 
 
 def execute():
