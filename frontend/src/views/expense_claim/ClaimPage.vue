@@ -296,7 +296,7 @@
 					<section class="ecm-card">
 						<div class="ecm-title">{{ __("Attachments (Supporting Documents)") }}</div>
 						<p v-if="editing" class="text-xs text-gray-500 -mt-2 mb-2">
-							{{ __("Upload invoices, bills or other documents (Required for each expense item)") }}
+							{{ __("Upload invoices, bills or other documents (optional)") }}
 						</p>
 						<label
 							v-if="editing"
@@ -513,7 +513,7 @@
 							<input v-model.number="itemDialog.row.amount" type="number" min="0" class="ecm-input" />
 						</div>
 						<div>
-							<label class="ecm-label ecm-reqd">{{ __("Bills / Receipts") }}</label>
+							<label class="ecm-label">{{ __("Bills / Receipts") }}</label>
 							<div
 								v-for="(url, b) in itemDialog.bills"
 								:key="url"
@@ -881,7 +881,6 @@ function saveItem() {
 	const travel = itemNeedsTravel.value
 	if (travel && !r.mode_of_travel) missing.push(__("Mode of Travel"))
 	if (travel && !(+r.distance_km > 0)) missing.push(__("KM Travelled"))
-	if (!itemDialog.bills.length) missing.push(__("Bill / Receipt"))
 	if (missing.length) {
 		itemDialog.error = __("Please fill: {0}", [missing.join(", ")])
 		return
@@ -892,7 +891,7 @@ function saveItem() {
 		mode_of_travel: travel ? r.mode_of_travel : "",
 		distance_km: travel ? +r.distance_km : 0,
 		bill_attachments: itemDialog.bills.join("\n"),
-		bill_attachment: itemDialog.bills[0],
+		bill_attachment: itemDialog.bills[0] || "",
 		sanctioned_amount: r.amount,
 	}
 	if (itemDialog.idx === null) claim.value.expenses.push(updated)
@@ -917,7 +916,6 @@ function validate() {
 			if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]))
 			if (!(+r.distance_km > 0)) missing.push(__("Row {0}: {1}", [i + 1, __("KM Travelled")]))
 		}
-		if (!billsOf(r).length) missing.push(__("Row {0}: {1}", [i + 1, __("Bill / Receipt")]))
 	})
 	if (showStudent.value) {
 		STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
