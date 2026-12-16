@@ -675,7 +675,7 @@ class ExpenseClaimView {
 			`${
 				this.editing
 					? `<div class="ecv-help ecv-intro">${__(
-							"Upload invoices, bills or other documents (Required for each expense item)"
+							"Upload invoices, bills or other documents (optional)"
 					  )}</div>`
 					: ""
 			}${upload}${list}`
@@ -984,7 +984,7 @@ class ExpenseClaimView {
 			const $wrap = dialog.fields_dict.bills_html.$wrapper;
 			$wrap.html(`
 				<div class="ecv-bill-box">
-					<label class="control-label reqd">${__("Bills / Receipts")}</label>
+					<label class="control-label">${__("Bills / Receipts")}</label>
 					<div class="ecv-bill-list">
 						${
 							bills.length
@@ -1045,17 +1045,13 @@ class ExpenseClaimView {
 					frappe.msgprint(__("KM Travelled must be greater than zero"));
 					return;
 				}
-				if (!bills.length) {
-					frappe.msgprint(__("Attach at least one bill / receipt"));
-					return;
-				}
 				delete values.bills_html;
 				const updated = Object.assign({}, row, values, {
 					expense_sub_type: values.expense_sub_type || "",
 					mode_of_travel: travel ? values.mode_of_travel : "",
 					distance_km: travel ? flt(values.distance_km) : 0,
 					bill_attachments: bills.join("\n"),
-					bill_attachment: bills[0],
+					bill_attachment: bills[0] || "",
 					sanctioned_amount: values.amount,
 				});
 				if (idx === undefined) this.claim.expenses.push(updated);
@@ -1123,7 +1119,6 @@ class ExpenseClaimView {
 				if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]));
 				if (flt(r.distance_km) <= 0) missing.push(__("Row {0}: {1}", [i + 1, __("KM Travelled")]));
 			}
-			if (!this.bills_of(r).length) missing.push(__("Row {0}: {1}", [i + 1, __("Bill / Receipt")]));
 		});
 		if (this.needs_student_details) {
 			STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
