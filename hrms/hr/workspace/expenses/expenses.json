@@ -1,14 +1,18 @@
 {
- "app": "hrms",
  "charts": [
   {
    "chart_name": "Expense Claims",
    "label": "Expense Claims"
   }
  ],
- "content": "[{\"id\":\"L2zVuWBp7u\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Expense Claims\",\"col\":12}},{\"id\":\"xrNOam-5qD\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"sQTzb1f7Y_\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Masters &amp; Reports</b></span>\",\"col\":12}},{\"id\":\"DuIKEI2BM-\",\"type\":\"card\",\"data\":{\"card_name\":\"Claims\",\"col\":4}},{\"id\":\"YLUHzAMPPI\",\"type\":\"card\",\"data\":{\"card_name\":\"Advances\",\"col\":4}},{\"id\":\"xcW_x4wuLQ\",\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"id\":\"KgfEHHa8pF\",\"type\":\"card\",\"data\":{\"card_name\":\"Accounting Reports\",\"col\":4}},{\"id\":\"ZSjP2Kct-c\",\"type\":\"card\",\"data\":{\"card_name\":\"Travel\",\"col\":4}},{\"id\":\"gRpeo_qpkn\",\"type\":\"card\",\"data\":{\"card_name\":\"Fleet Management\",\"col\":4}}]",
+ "content": "[{\"id\": \"L2zVuWBp7u\", \"type\": \"chart\", \"data\": {\"chart_name\": \"Expense Claims\", \"col\": 12}}, {\"id\": \"-ByrKRzzMu\", \"type\": \"custom_block\", \"data\": {\"custom_block_name\": \"Employee Dashboard Custom\", \"col\": 12}}, {\"id\": \"xrNOam-5qD\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"sQTzb1f7Y_\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003e\\u003cb\\u003eMasters &amp; Reports\\u003c/b\\u003e\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"DuIKEI2BM-\", \"type\": \"card\", \"data\": {\"card_name\": \"Claims\", \"col\": 4}}, {\"id\": \"YLUHzAMPPI\", \"type\": \"card\", \"data\": {\"card_name\": \"Advances\", \"col\": 4}}, {\"id\": \"xcW_x4wuLQ\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"KgfEHHa8pF\", \"type\": \"card\", \"data\": {\"card_name\": \"Accounting Reports\", \"col\": 4}}, {\"id\": \"ZSjP2Kct-c\", \"type\": \"card\", \"data\": {\"card_name\": \"Travel\", \"col\": 4}}, {\"id\": \"gRpeo_qpkn\", \"type\": \"card\", \"data\": {\"card_name\": \"Fleet Management\", \"col\": 4}}]",
  "creation": "2022-08-20 16:28:40.701015",
- "custom_blocks": [],
+ "custom_blocks": [
+  {
+   "custom_block_name": "Employee Dashboard Custom",
+   "label": "Employee Dashboard Custom"
+  }
+ ],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
@@ -257,7 +261,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-03-26 14:46:56.009602",
+ "modified": "2026-12-16 11:19:18.753021",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expenses",
@@ -269,6 +273,7 @@
  "roles": [],
  "sequence_id": 6.0,
  "shortcuts": [],
+ "standard": 1,
  "title": "Expenses",
  "type": "Workspace"
 }

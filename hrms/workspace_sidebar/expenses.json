@@ -46,6 +46,18 @@
   {
    "child": 0,
    "collapsible": 1,
+   "icon": "plus",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "New Employee Advance",
+   "link_to": "employee-advance-view",
+   "link_type": "Page",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
    "icon": "arrow-down-from-line",
    "indent": 0,
    "keep_closed": 0,

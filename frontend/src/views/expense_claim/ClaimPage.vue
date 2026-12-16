@@ -189,18 +189,26 @@
 										{{ formatDate(row.expense_date) }} · {{ row.expense_type || claim.expense_category }}
 										<span v-if="row.expense_sub_type"> · {{ row.expense_sub_type }}</span>
 									</div>
+									<div v-if="row.mode_of_travel || +row.distance_km" class="text-xs text-gray-500">
+										{{ __("Mode of Travel") }}: {{ row.mode_of_travel ? __(row.mode_of_travel) : "-" }}
+										<span v-if="+row.distance_km"> · {{ +row.distance_km }} KM</span>
+									</div>
 									<div v-if="row.payment_to || row.payment_mode" class="text-xs text-gray-500">
 										{{ __("Payment To") }}: {{ row.payment_to || "-" }}
 										<span v-if="row.payment_mode"> · {{ __(row.payment_mode) }}</span>
 									</div>
-									<a
-										v-if="row.bill_attachment"
-										:href="row.bill_attachment"
-										target="_blank"
-										class="text-xs text-green-700 inline-flex items-center gap-1 mt-1"
-									>
-										<FeatherIcon name="paperclip" class="h-3 w-3" /> {{ __("Bill / Receipt") }}
-									</a>
+									<div v-if="billsOf(row).length" class="flex flex-wrap gap-x-3 mt-1">
+										<a
+											v-for="(url, b) in billsOf(row)"
+											:key="url"
+											:href="url"
+											target="_blank"
+											class="text-xs text-green-700 inline-flex items-center gap-1"
+										>
+											<FeatherIcon name="paperclip" class="h-3 w-3" />
+											{{ billsOf(row).length > 1 ? __("Bill {0}", [b + 1]) : __("Bill / Receipt") }}
+										</a>
+									</div>
 								</div>
 								<div class="text-right shrink-0">
 									<div class="text-sm font-semibold">{{ money(row.amount) }}</div>
@@ -463,6 +471,25 @@
 								<option v-for="s in itemCategory.sub_types" :key="s" :value="s">{{ __(s) }}</option>
 							</select>
 						</div>
+						<template v-if="itemNeedsTravel">
+							<div>
+								<label class="ecm-label ecm-reqd">{{ __("Mode of Travel") }}</label>
+								<select v-model="itemDialog.row.mode_of_travel" class="ecm-input">
+									<option value="">{{ __("Select") }}</option>
+									<option v-for="m in TRAVEL_MODES" :key="m" :value="m">{{ __(m) }}</option>
+								</select>
+							</div>
+							<div>
+								<label class="ecm-label ecm-reqd">{{ __("KM Travelled") }}</label>
+								<input
+									v-model.number="itemDialog.row.distance_km"
+									type="number"
+									min="0"
+									step="0.1"
+									class="ecm-input"
+								/>
+							</div>
+						</template>
 						<div>
 							<label class="ecm-label ecm-reqd">{{ __("Description") }}</label>
 							<textarea v-model="itemDialog.row.description" rows="2" class="ecm-input" />
@@ -486,19 +513,32 @@
 							<input v-model.number="itemDialog.row.amount" type="number" min="0" class="ecm-input" />
 						</div>
 						<div>
-							<label class="ecm-label ecm-reqd">{{ __("Bill / Receipt") }}</label>
-							<div v-if="itemDialog.row.bill_attachment" class="flex items-center gap-2 text-sm">
-								<FeatherIcon name="paperclip" class="h-4 w-4" />
-								<span class="truncate grow">{{ itemDialog.row.bill_attachment.split("/").pop() }}</span>
-								<button @click="itemDialog.row.bill_attachment = ''">
+							<label class="ecm-label ecm-reqd">{{ __("Bills / Receipts") }}</label>
+							<div
+								v-for="(url, b) in itemDialog.bills"
+								:key="url"
+								class="flex items-center gap-2 text-sm mb-1.5 bg-gray-50 rounded px-2 py-1.5"
+							>
+								<FeatherIcon name="paperclip" class="h-4 w-4 shrink-0" />
+								<a :href="url" target="_blank" class="truncate grow">{{ fileName(url) }}</a>
+								<button @click="itemDialog.bills.splice(b, 1)">
 									<FeatherIcon name="x" class="h-4 w-4" />
 								</button>
 							</div>
-							<label v-else class="ecm-input flex items-center gap-2 text-gray-600">
+							<label class="ecm-input flex items-center gap-2 text-gray-600">
 								<FeatherIcon name="upload" class="h-4 w-4" />
-								{{ uploading ? __("Uploading...") : __("Attach file") }}
-								<input type="file" accept="image/*,.pdf" class="hidden" @change="uploadBill" />
+								{{
+									uploading
+										? __("Uploading...")
+										: itemDialog.bills.length
+										? __("Add more bills")
+										: __("Attach bills")
+								}}
+								<input type="file" accept="image/*,.pdf" multiple class="hidden" @change="uploadBill" />
 							</label>
+							<div class="text-xs text-gray-500 mt-1">
+								{{ __("You can attach more than one bill (images or PDF).") }}
+							</div>
 						</div>
 						<ErrorMessage :message="itemDialog.error" />
 					</div>
@@ -577,7 +617,7 @@ const uploading = ref(false)
 const saving = ref(null)
 const actionRunning = ref(null)
 const confirmAction = ref(null)
-const itemDialog = reactive({ show: false, idx: null, row: {}, error: "" })
+const itemDialog = reactive({ show: false, idx: null, row: {}, bills: [], error: "" })
 
 const editing = computed(() => !!ctx.value?.can_edit)
 const reviewing = computed(() => !!ctx.value?.can_review)
@@ -590,6 +630,22 @@ const categoryOptions = computed(() =>
 )
 const findCategory = (name) => ctx.value?.categories.find((c) => c.name === name)
 const itemCategory = computed(() => findCategory(itemDialog.row.expense_type))
+const TRAVEL_MODES = ["Bike", "Car", "Other"]
+const needsTravel = (categoryName, subType) =>
+	Boolean(subType && findCategory(categoryName)?.travel_detail_sub_types?.includes(subType))
+const itemNeedsTravel = computed(() =>
+	needsTravel(itemDialog.row.expense_type, itemDialog.row.expense_sub_type)
+)
+// Bills of an item: `bill_attachments` holds one file URL per line.
+function billsOf(row) {
+	const bills = (row.bill_attachments || "")
+		.split("\n")
+		.map((b) => b.trim())
+		.filter(Boolean)
+	if (!bills.length && row.bill_attachment) bills.push(row.bill_attachment)
+	return bills
+}
+const fileName = (url) => decodeURIComponent(url.split("/").pop())
 // student details are needed when the claim or any item uses such a category
 const showStudent = computed(() => {
 	if (!editing.value) return !!claim.value.requires_student_details
@@ -763,13 +819,15 @@ function removePending(file) {
 	pendingFiles.value = pendingFiles.value.filter((f) => f.name !== file.name)
 }
 async function uploadBill(event) {
-	const file = event.target.files[0]
+	const files = [...event.target.files]
 	event.target.value = ""
-	if (!file) return
+	if (!files.length) return
 	uploading.value = true
 	try {
-		const doc = await uploadFile(file)
-		itemDialog.row.bill_attachment = doc.file_url
+		for (const file of files) {
+			const doc = await uploadFile(file)
+			if (!itemDialog.bills.includes(doc.file_url)) itemDialog.bills.push(doc.file_url)
+		}
 	} catch (e) {
 		showError(e)
 	} finally {
@@ -806,6 +864,7 @@ function openItem(idx = null) {
 		...row,
 		description: stripHtml(row.description),
 	}
+	itemDialog.bills = billsOf(row)
 	itemDialog.show = true
 }
 function saveItem() {
@@ -819,13 +878,23 @@ function saveItem() {
 	if (isCompany.value && !(r.payment_to || "").trim()) missing.push(__("Payment To"))
 	if (isCompany.value && !r.payment_mode) missing.push(__("Cash or Bank"))
 	if (!(+r.amount > 0)) missing.push(__("Amount"))
-	if (!r.bill_attachment) missing.push(__("Bill / Receipt"))
+	const travel = itemNeedsTravel.value
+	if (travel && !r.mode_of_travel) missing.push(__("Mode of Travel"))
+	if (travel && !(+r.distance_km > 0)) missing.push(__("KM Travelled"))
+	if (!itemDialog.bills.length) missing.push(__("Bill / Receipt"))
 	if (missing.length) {
 		itemDialog.error = __("Please fill: {0}", [missing.join(", ")])
 		return
 	}
 	if (!itemCategory.value?.sub_types?.length) r.expense_sub_type = ""
-	const updated = { ...r, sanctioned_amount: r.amount }
+	const updated = {
+		...r,
+		mode_of_travel: travel ? r.mode_of_travel : "",
+		distance_km: travel ? +r.distance_km : 0,
+		bill_attachments: itemDialog.bills.join("\n"),
+		bill_attachment: itemDialog.bills[0],
+		sanctioned_amount: r.amount,
+	}
 	if (itemDialog.idx === null) claim.value.expenses.push(updated)
 	else claim.value.expenses[itemDialog.idx] = updated
 	itemDialog.show = false
@@ -844,6 +913,11 @@ function validate() {
 		const rc = findCategory(r.expense_type)
 		if (rc?.sub_types?.length && !r.expense_sub_type)
 			missing.push(__("Row {0}: {1}", [i + 1, __(rc.sub_type_label || "Sub Type")]))
+		if (needsTravel(r.expense_type, r.expense_sub_type)) {
+			if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]))
+			if (!(+r.distance_km > 0)) missing.push(__("Row {0}: {1}", [i + 1, __("KM Travelled")]))
+		}
+		if (!billsOf(r).length) missing.push(__("Row {0}: {1}", [i + 1, __("Bill / Receipt")]))
 	})
 	if (showStudent.value) {
 		STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {

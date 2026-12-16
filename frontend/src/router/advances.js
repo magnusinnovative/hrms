@@ -7,11 +7,18 @@ const routes = [
 	{
 		name: "EmployeeAdvanceFormView",
 		path: "/employee-advances/new",
-		component: () => import("@/views/employee_advance/Form.vue"),
+		component: () => import("@/views/employee_advance/AdvancePage.vue"),
 	},
 	{
 		name: "EmployeeAdvanceDetailView",
 		path: "/employee-advances/:id",
+		props: true,
+		component: () => import("@/views/employee_advance/AdvancePage.vue"),
+	},
+	{
+		// the previous generic form, kept for fields the advance page does not cover
+		name: "EmployeeAdvanceFullFormView",
+		path: "/employee-advances/:id/form",
 		props: true,
 		component: () => import("@/views/employee_advance/Form.vue"),
 	},

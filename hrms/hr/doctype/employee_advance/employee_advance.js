@@ -28,6 +28,17 @@ frappe.ui.form.on("Employee Advance", {
 	},
 
 	refresh: function (frm) {
+		// Blank new advances are requested on the Employee Advance page; mapped ones stay here
+		if (frm.is_new() && !flt(frm.doc.advance_amount) && !frm.doc.purpose) {
+			frappe.set_route("employee-advance-view", "new");
+			return;
+		}
+		if (!frm.is_new()) {
+			frm.add_custom_button(__("Open Advance View"), () =>
+				frappe.set_route("employee-advance-view", frm.doc.name)
+			);
+		}
+
 		if (
 			frm.doc.docstatus === 1 &&
 			flt(frm.doc.paid_amount) < flt(frm.doc.advance_amount) &&

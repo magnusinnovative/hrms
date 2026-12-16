@@ -17,7 +17,8 @@
   "requires_student_details",
   "column_break_subtypes",
   "sub_type_label",
-  "sub_types"
+  "sub_types",
+  "travel_detail_sub_types"
  ],
  "fields": [
   {
@@ -76,6 +77,13 @@
    "description": "One option per line"
   },
   {
+   "depends_on": "sub_type_label",
+   "fieldname": "travel_detail_sub_types",
+   "fieldtype": "Small Text",
+   "label": "Sub Types Needing Mode of Travel & KM",
+   "description": "One per line, e.g. Fuel Reimbursement. Items with these sub types must enter the Mode of Travel and KM Travelled."
+  },
+  {
    "fieldname": "accounts",
    "fieldtype": "Table",
    "label": "Accounts",
@@ -91,7 +99,7 @@
  "icon": "fa fa-flag",
  "idx": 1,
  "links": [],
- "modified": "2026-12-12 18:00:00.000000",
+ "modified": "2026-12-16 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Type",

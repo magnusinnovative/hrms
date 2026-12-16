@@ -26,13 +26,15 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count, Sum
-from frappe.utils import add_days, date_diff, flt, getdate, today
+from frappe.utils import add_days, add_months, date_diff, flt, get_first_day, get_last_day, getdate, today
 
 from hrms.utils.holiday_list import get_holiday_dates_between_range
 
 STATUSES = ("Present", "Work From Home", "Half Day", "On Leave", "Absent")
 ALLOWED_ROLES = ("HR Manager", "HR User", "System Manager")
 MAX_RANGE_DAYS = 366
+# month-wise attendance % covers at least this many months, ending with the To Date's month
+MIN_TREND_MONTHS = 6
 GROUP_BY_FIELDS = ("branch", "department", "designation", "employment_type")
 
 
@@ -142,7 +144,20 @@ def get_attendance_data(
 			"early_exit": totals["early_exit"],
 			"working_days": totals["working_days"],
 			"pending_requests": get_pending_requests(list(emp_map), from_date, to_date),
+			"days": len([d for d in dates if d <= yesterday or any(daily[d][s] for s in STATUSES)]),
 		},
+		"punches": get_punch_summary(list(emp_map), from_date, to_date),
+		"leaves": get_leave_summary(list(emp_map), from_date, to_date),
+		"monthly": get_monthly_attendance(
+			from_date,
+			to_date,
+			company=company,
+			department=department,
+			employee=employee,
+			branch=branch,
+			designation=designation,
+			employment_type=employment_type,
+		),
 		"today": get_today_snapshot(employees),
 		"daily": {
 			"labels": [str(d) for d in dates],
@@ -158,6 +173,72 @@ def get_attendance_data(
 			emp_summary.values(), key=lambda s: (s["attendance_percent"] is None, s["attendance_percent"] or 0)
 		),
 	}
+
+
+def get_monthly_attendance(from_date, to_date, **filters) -> list[dict]:
+	"""Average attendance % per month (same rules as the range Attendance %).
+
+	Covers the months of the selected range, and at least the last MIN_TREND_MONTHS months up to the
+	To Date so a single-month range still shows a trend. Months after today are left out.
+	"""
+	last_day = min(getdate(to_date), getdate(today()))
+	start = min(get_first_day(from_date), get_first_day(add_months(to_date, -(MIN_TREND_MONTHS - 1))))
+	if start > last_day:
+		return []
+
+	employees = get_employees(start, last_day, **filters)
+	attendance = {
+		(row.employee, getdate(row.attendance_date)): row
+		for row in get_attendance([e.name for e in employees], start, last_day)
+	}
+	yesterday = add_days(getdate(today()), -1)
+
+	months = {}
+	month_start = start
+	while month_start <= last_day:
+		months[month_start.strftime("%Y-%m")] = {
+			"month": month_start.strftime("%Y-%m"),
+			"from_date": str(month_start),
+			"to_date": str(min(get_last_day(month_start), last_day)),
+			"employees": set(),
+			"working_days": 0,
+			"not_marked": 0,
+			**{s: 0 for s in STATUSES},
+		}
+		month_start = add_months(month_start, 1)
+
+	for emp in employees:
+		emp_start = max(start, getdate(emp.date_of_joining)) if emp.date_of_joining else start
+		emp_end = min(last_day, getdate(emp.relieving_date)) if emp.relieving_date else last_day
+		if emp_start > emp_end:
+			continue
+		holidays = {
+			getdate(d)
+			for d in get_holiday_dates_between_range(
+				emp.name, emp_start, emp_end, raise_exception_for_holiday_list=False
+			)
+		}
+		for i in range(date_diff(emp_end, emp_start) + 1):
+			date = add_days(emp_start, i)
+			month = months[date.strftime("%Y-%m")]
+			att = attendance.get((emp.name, date))
+			if att:
+				month[att.status] += 1
+				month["working_days"] += 1
+				month["employees"].add(emp.name)
+			elif date not in holidays and date <= yesterday:
+				month["working_days"] += 1
+				month["not_marked"] += 1
+				month["employees"].add(emp.name)
+
+	result = []
+	for month in months.values():
+		month["employees"] = len(month["employees"])
+		# a month without any marked attendance has no meaningful % (attendance was not tracked yet)
+		month["marked"] = sum(month[s] for s in STATUSES)
+		month["attendance_percent"] = get_attendance_percent(month) if month["marked"] else None
+		result.append(month)
+	return result
 
 
 def get_attendance_percent(counts) -> float | None:
@@ -224,6 +305,53 @@ def get_pending_requests(employees: list, from_date, to_date) -> int:
 			"to_date": (">=", from_date),
 		},
 	)
+
+
+def get_punch_summary(employees: list, from_date, to_date) -> dict:
+	"""Biometric / app punches (Employee Checkin) in the range."""
+	summary = {"employees_punched": 0, "total_punches": 0, "missing_punch_out": 0}
+	if not employees:
+		return summary
+	logs = frappe.get_all(
+		"Employee Checkin",
+		filters={
+			"employee": ("in", employees),
+			"time": ("between", [getdate(from_date), add_days(getdate(to_date), 1)]),
+		},
+		fields=["employee", "time", "log_type"],
+	)
+	current_date = getdate(today())
+	days = defaultdict(set)
+	for log in logs:
+		days[(log.employee, getdate(log.time))].add(log.log_type)
+	summary["total_punches"] = len(logs)
+	summary["employees_punched"] = len({log.employee for log in logs})
+	# days before today with a punch in but no punch out
+	summary["missing_punch_out"] = sum(
+		1 for (_emp, date), types in days.items() if date < current_date and "IN" in types and "OUT" not in types
+	)
+	return summary
+
+
+def get_leave_summary(employees: list, from_date, to_date) -> dict:
+	"""Leave applications overlapping the range, by status."""
+	summary = {"Open": 0, "Approved": 0, "Rejected": 0}
+	if not employees:
+		return summary
+	rows = frappe.get_all(
+		"Leave Application",
+		filters={
+			"employee": ("in", employees),
+			"docstatus": ("<", 2),
+			"from_date": ("<=", to_date),
+			"to_date": (">=", from_date),
+		},
+		pluck="status",
+	)
+	for status in rows:
+		if status in summary:
+			summary[status] += 1
+	return summary
 
 
 def get_today_snapshot(employees: list) -> dict:

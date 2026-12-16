@@ -11,7 +11,10 @@
   "expense_sub_type",
   "payment_to",
   "payment_mode",
+  "mode_of_travel",
+  "distance_km",
   "bill_attachment",
+  "bill_attachments",
   "default_account",
   "description_sb",
   "description",
@@ -73,9 +76,31 @@
    "options": "\nCash\nBank"
   },
   {
+   "fieldname": "mode_of_travel",
+   "fieldtype": "Select",
+   "label": "Mode of Travel",
+   "options": "\nBike\nCar\nOther",
+   "depends_on": "eval:doc.mode_of_travel || doc.distance_km"
+  },
+  {
+   "fieldname": "distance_km",
+   "fieldtype": "Float",
+   "label": "KM Travelled",
+   "precision": "2",
+   "depends_on": "eval:doc.mode_of_travel || doc.distance_km"
+  },
+  {
    "fieldname": "bill_attachment",
    "fieldtype": "Attach",
    "label": "Bill / Receipt"
+  },
+  {
+   "fieldname": "bill_attachments",
+   "fieldtype": "Small Text",
+   "label": "Bills / Receipts",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "All bills for this expense, one file per line"
   },
   {
    "depends_on": "expense_type",
@@ -187,7 +212,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-12 18:00:00.000000",
+ "modified": "2026-12-16 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Detail",

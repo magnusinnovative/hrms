@@ -1,0 +1,15 @@
+/* Magnus logo on the desk apps screen (/desk): black logo on the light theme, white on dark.
+   Set from the CSS so the right logo shows whatever logo file Navbar Settings points to. */
+body.desktop-page #brand-logo {
+	content: url("/assets/hrms/images/magnus_logo_black.png");
+	height: 36px;
+	width: auto;
+	max-width: 160px;
+	border-radius: 0;
+	background: transparent;
+	object-fit: contain;
+}
+
+[data-theme="dark"] body.desktop-page #brand-logo {
+	content: url("/assets/hrms/images/magnus_logo_white.png");
+}
