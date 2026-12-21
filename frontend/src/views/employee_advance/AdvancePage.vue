@@ -18,6 +18,14 @@
 						:theme="stateTheme(advance.state)"
 						class="whitespace-nowrap ml-auto"
 					/>
+					<Dropdown
+						v-if="props.id && ctx"
+						:options="[
+							{ label: __('Print'), icon: 'printer', onClick: printDoc },
+							{ label: __('Download PDF'), icon: 'download', onClick: downloadDoc },
+						]"
+						:button="{ label: __('Menu'), icon: 'more-vertical', variant: 'ghost' }"
+					/>
 				</header>
 
 				<div v-if="loading" class="flex justify-center p-10">
@@ -324,11 +332,12 @@
 
 <script setup>
 import { IonPage, IonContent } from "@ionic/vue"
-import { Badge, Button, Dialog, FeatherIcon, LoadingIndicator, call, toast } from "frappe-ui"
+import { Badge, Button, Dialog, Dropdown, FeatherIcon, LoadingIndicator, call, toast } from "frappe-ui"
 import { computed, inject, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 
 import { formatCurrency } from "@/utils/formatters"
+import { useDownloadPDF } from "@/utils/commonUtils"
 
 const __ = inject("$translate")
 const dayjs = inject("$dayjs")
@@ -446,6 +455,18 @@ function showError(e) {
 }
 function showSuccess(text) {
 	toast({ title: __("Success"), text, icon: "check-circle", position: "bottom-center", iconClasses: "text-green-500" })
+}
+
+// ---------- print / download ----------
+// same layout as this page (print format shipped with hrms)
+const PRINT_FORMAT = "Employee Advance Page"
+const { downloadPDF } = useDownloadPDF()
+function printDoc() {
+	const query = new URLSearchParams({ doctype: "Employee Advance", name: props.id, format: PRINT_FORMAT, trigger_print: 1 })
+	if (!window.open(`/printview?${query}`, "_blank")) showError({ message: __("Please enable pop-ups") })
+}
+function downloadDoc() {
+	downloadPDF({ doctype: "Employee Advance", docname: props.id, format: PRINT_FORMAT })
 }
 
 // ---------- files ----------

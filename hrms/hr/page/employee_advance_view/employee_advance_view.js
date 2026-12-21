@@ -45,6 +45,7 @@ class EmployeeAdvanceView {
 		this.page.clear_actions();
 		this.page.clear_inner_toolbar();
 		this.page.clear_menu();
+		this.page.clear_icons();
 		this.$wrap.html(`<div class="ecv-loading text-muted">${__("Loading...")}</div>`);
 		return frappe
 			.call(`${EAV_API}.get_advance_context`, {
@@ -106,6 +107,23 @@ class EmployeeAdvanceView {
 		this.setup_employee_control();
 	}
 
+	// ---------- print / download ----------
+
+	print_doc() {
+		this.open_print("/printview", { trigger_print: 1 });
+	}
+
+	download_pdf() {
+		this.open_print("/api/method/frappe.utils.print_format.download_pdf");
+	}
+
+	// same layout as this page (print format shipped with hrms)
+	open_print(path, extra = {}) {
+		const query = new URLSearchParams({ doctype: "Employee Advance", name: this.name, format: "Employee Advance Page", ...extra });
+		const w = window.open(frappe.urllib.get_full_url(`${path}?${query}`));
+		if (!w) frappe.msgprint(__("Please enable pop-ups"));
+	}
+
 	set_header() {
 		this.page.set_title(
 			this.name ? __("Employee Advance") : __("New Employee Advance"),
@@ -135,6 +153,11 @@ class EmployeeAdvanceView {
 			this.page.add_menu_item(__("Open Full Form"), () =>
 				frappe.set_route("Form", "Employee Advance", this.name)
 			);
+		}
+		if (this.name) {
+			this.page.add_action_icon("printer", () => this.print_doc(), "", __("Print"));
+			this.page.add_menu_item(__("Print"), () => this.print_doc());
+			this.page.add_menu_item(__("Download PDF"), () => this.download_pdf());
 		}
 		this.page.add_menu_item(__("Employee Advance List"), () =>
 			frappe.set_route("List", "Employee Advance")

@@ -81,7 +81,7 @@
    "fieldname": "travel_detail_sub_types",
    "fieldtype": "Small Text",
    "label": "Sub Types Needing Mode of Travel & KM",
-   "description": "One per line, e.g. Fuel Reimbursement. Items with these sub types must enter the Mode of Travel and KM Travelled."
+   "description": "One per line, e.g. Fuel Reimbursement. Items with these sub types must enter the Mode of Travel; KM Travelled is optional."
   },
   {
    "fieldname": "accounts",
