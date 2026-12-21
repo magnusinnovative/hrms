@@ -18,6 +18,14 @@
 						:theme="stateTheme(claim.state)"
 						class="whitespace-nowrap ml-auto"
 					/>
+					<Dropdown
+						v-if="props.id && ctx"
+						:options="[
+							{ label: __('Print'), icon: 'printer', onClick: printDoc },
+							{ label: __('Download PDF'), icon: 'download', onClick: downloadDoc },
+						]"
+						:button="{ label: __('Menu'), icon: 'more-vertical', variant: 'ghost' }"
+					/>
 				</header>
 
 				<div v-if="loading" class="flex justify-center p-10">
@@ -80,40 +88,35 @@
 						</select>
 					</section>
 
-					<!-- 3. Details -->
-					<section class="ecm-card">
+					<!-- 3. Details (Expense Category, sub type and travel details are picked on each item) -->
+					<section v-if="claim.claim_type || !editing" class="ecm-card">
 						<div class="ecm-title">
 							{{ claim.claim_type ? __("{0} Details", [__(claim.claim_type)]) : __("Expense Details") }}
 						</div>
 						<template v-if="editing">
-							<p v-if="claim.claim_type === 'Personal Expense'" class="text-xs text-gray-500 -mt-2 mb-3">
-								{{ __("Select expense category for your personal expenses.") }}
-							</p>
-							<p v-if="claim.claim_type && !categoryOptions.length" class="text-xs text-orange-700 bg-orange-50 rounded p-2 mb-3">
+							<p v-if="!categoryOptions.length" class="text-xs text-orange-700 bg-orange-50 rounded p-2 mb-3">
 								{{ __("No Expense Claim Type is set up for {0}.", [__(claim.claim_type)]) }}
 							</p>
-							<label class="ecm-label ecm-reqd">{{ __("Expense Category") }}</label>
-							<select
-								v-model="claim.expense_category"
-								class="ecm-input"
-								:disabled="!claim.claim_type"
-								@change="onCategoryChange"
-							>
-								<option value="">
-									{{ claim.claim_type ? __("Select Expense Category") : __("Select Claim Type first") }}
-								</option>
-								<option v-for="c in categoryOptions" :key="c.name" :value="c.name">{{ __(c.name) }}</option>
-							</select>
-
-							<template v-if="category?.sub_types?.length">
-								<label class="ecm-label ecm-reqd mt-3">{{ __(category.sub_type_label || "Sub Type") }}</label>
-								<select v-model="claim.expense_sub_type" class="ecm-input" @change="onSubTypeChange">
-									<option value="">{{ __("Select {0}", [__(category.sub_type_label || "Sub Type")]) }}</option>
-									<option v-for="s in category.sub_types" :key="s" :value="s">{{ __(s) }}</option>
+							<!-- Company Expense: category / sub type on the claim; Personal Expense: on each item -->
+							<template v-if="isCompany">
+								<label class="ecm-label ecm-reqd">{{ __("Expense Category") }}</label>
+								<select v-model="claim.expense_category" class="ecm-input" @change="onCategoryChange">
+									<option value="">{{ __("Select Expense Category") }}</option>
+									<option v-for="c in categoryOptions" :key="c.name" :value="c.name">{{ __(c.name) }}</option>
 								</select>
+								<template v-if="category?.sub_types?.length">
+									<label class="ecm-label ecm-reqd mt-3">{{ __(category.sub_type_label || "Sub Type") }}</label>
+									<select v-model="claim.expense_sub_type" class="ecm-input" @change="onSubTypeChange">
+										<option value="">{{ __("Select {0}", [__(category.sub_type_label || "Sub Type")]) }}</option>
+										<option v-for="s in category.sub_types" :key="s" :value="s">{{ __(s) }}</option>
+									</select>
+								</template>
 							</template>
+							<p v-else class="text-xs text-gray-500 -mt-2 mb-3">
+								{{ __("Add each expense below as an Expense Item and pick its Expense Category there.") }}
+							</p>
 						</template>
-						<div v-else class="grid grid-cols-2 gap-2">
+						<div v-else-if="isCompany" class="grid grid-cols-2 gap-2">
 							<div>
 								<div class="ecm-label">{{ __("Expense Category") }}</div>
 								<div class="ecm-readonly">{{ claim.expense_category || "-" }}</div>
@@ -186,7 +189,7 @@
 										{{ idx + 1 }}. {{ stripHtml(row.description) }}
 									</div>
 									<div class="text-xs text-gray-500 mt-0.5">
-										{{ formatDate(row.expense_date) }} · {{ row.expense_type || claim.expense_category }}
+										{{ formatDate(row.expense_date) }} · {{ row.expense_type }}
 										<span v-if="row.expense_sub_type"> · {{ row.expense_sub_type }}</span>
 									</div>
 									<div v-if="row.mode_of_travel || +row.distance_km" class="text-xs text-gray-500">
@@ -461,6 +464,7 @@
 								class="ecm-input"
 								@change="itemDialog.row.expense_sub_type = ''"
 							>
+								<option value="">{{ __("Select Expense Category") }}</option>
 								<option v-for="c in categoryOptions" :key="c.name" :value="c.name">{{ __(c.name) }}</option>
 							</select>
 						</div>
@@ -480,7 +484,7 @@
 								</select>
 							</div>
 							<div>
-								<label class="ecm-label ecm-reqd">{{ __("KM Travelled") }}</label>
+								<label class="ecm-label">{{ __("KM Travelled") }}</label>
 								<input
 									v-model.number="itemDialog.row.distance_km"
 									type="number"
@@ -574,11 +578,12 @@
 
 <script setup>
 import { IonPage, IonContent } from "@ionic/vue"
-import { Badge, Button, Dialog, ErrorMessage, FeatherIcon, LoadingIndicator, call, toast } from "frappe-ui"
+import { Badge, Button, Dialog, Dropdown, ErrorMessage, FeatherIcon, LoadingIndicator, call, toast } from "frappe-ui"
 import { computed, inject, reactive, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 
 import { formatCurrency } from "@/utils/formatters"
+import { useDownloadPDF } from "@/utils/commonUtils"
 
 const __ = inject("$translate")
 
@@ -611,7 +616,7 @@ const dayjs = inject("$dayjs")
 
 const loading = ref(true)
 const ctx = ref(null)
-const claim = ref({ claim_type: "", expense_category: "", expense_sub_type: "", expenses: [], state: "Draft" })
+const claim = ref({ claim_type: "", expenses: [], state: "Draft" })
 const pendingFiles = ref([])
 const uploading = ref(false)
 const saving = ref(null)
@@ -624,7 +629,10 @@ const reviewing = computed(() => !!ctx.value?.can_review)
 const employee = computed(() => ctx.value?.employee)
 const currency = computed(() => claim.value.currency || employee.value?.currency)
 const isCompany = computed(() => claim.value.claim_type === "Company Expense")
-const category = computed(() => ctx.value?.categories.find((c) => c.name === claim.value.expense_category))
+// Company Expense only: the claim's own Expense Category (default for its items)
+const category = computed(() =>
+	isCompany.value ? ctx.value?.categories.find((c) => c.name === claim.value.expense_category) : null
+)
 const categoryOptions = computed(() =>
 	(ctx.value?.categories || []).filter((c) => c.claim_category === claim.value.claim_type)
 )
@@ -646,11 +654,16 @@ function billsOf(row) {
 	return bills
 }
 const fileName = (url) => decodeURIComponent(url.split("/").pop())
-// student details are needed when the claim or any item uses such a category
+// student details are needed when the claim or any item uses such a category; only categories
+// of the selected claim type count, so an item left over from another claim type never shows them
 const showStudent = computed(() => {
 	if (!editing.value) return !!claim.value.requires_student_details
-	const names = [claim.value.expense_category, ...(claim.value.expenses || []).map((r) => r.expense_type)]
-	return names.some((n) => findCategory(n)?.requires_student_details)
+	const names = (claim.value.expenses || []).map((r) => r.expense_type)
+	if (isCompany.value) names.push(claim.value.expense_category)
+	return names.some((n) => {
+		const c = findCategory(n)
+		return c?.requires_student_details && c.claim_category === claim.value.claim_type
+	})
 })
 const totalClaimed = computed(() => (claim.value.expenses || []).reduce((s, r) => s + (+r.amount || 0), 0))
 const totalApproved = computed(() =>
@@ -690,7 +703,7 @@ function load() {
 			ctx.value = data
 			claim.value = data.claim
 				? JSON.parse(JSON.stringify(data.claim))
-				: { claim_type: "", expense_category: "", expense_sub_type: "", expenses: [], state: "Draft" }
+				: { claim_type: "", expenses: [], state: "Draft" }
 			pendingFiles.value = []
 		})
 		.catch((e) => showError(e))
@@ -770,7 +783,33 @@ function showSuccess(text) {
 function onClaimTypeChange() {
 	claim.value.expense_category = ""
 	claim.value.expense_sub_type = ""
+	// drop expense items whose category does not belong to the new claim type
+	const expenses = claim.value.expenses || []
+	const kept = expenses.filter((r) => findCategory(r.expense_type)?.claim_category === claim.value.claim_type)
+	if (kept.length !== expenses.length) {
+		claim.value.expenses = kept
+		toast({
+			title: __("Expense items removed"),
+			text: __("{0} expense item(s) of another claim type were removed", [expenses.length - kept.length]),
+			icon: "alert-circle",
+			position: "bottom-center",
+			iconClasses: "text-orange-500",
+		})
+	}
 }
+
+// ---------- print / download ----------
+// same layout as this page (print format shipped with hrms)
+const PRINT_FORMAT = "Expense Claim Page"
+const { downloadPDF } = useDownloadPDF()
+function printDoc() {
+	const query = new URLSearchParams({ doctype: "Expense Claim", name: props.id, format: PRINT_FORMAT, trigger_print: 1 })
+	if (!window.open(`/printview?${query}`, "_blank")) showError({ message: __("Please enable pop-ups") })
+}
+function downloadDoc() {
+	downloadPDF({ doctype: "Expense Claim", docname: props.id, format: PRINT_FORMAT })
+}
+
 function onCategoryChange() {
 	claim.value.expense_sub_type = ""
 }
@@ -849,7 +888,11 @@ async function changePhoto(event) {
 
 // ---------- items ----------
 function openItem(idx = null) {
-	if (!claim.value.expense_category) {
+	if (!claim.value.claim_type) {
+		showError({ message: __("Select the Claim Type first") })
+		return
+	}
+	if (isCompany.value && !claim.value.expense_category) {
 		showError({ message: __("Select the Expense Category first") })
 		return
 	}
@@ -858,8 +901,9 @@ function openItem(idx = null) {
 	itemDialog.error = ""
 	itemDialog.row = {
 		expense_date: dayjs().format("YYYY-MM-DD"),
-		expense_type: claim.value.expense_category,
-		expense_sub_type: claim.value.expense_sub_type || "",
+		// Company Expense items default to the claim's category and sub type
+		expense_type: isCompany.value ? claim.value.expense_category : "",
+		expense_sub_type: isCompany.value ? claim.value.expense_sub_type || "" : "",
 		payment_mode: "",
 		...row,
 		description: stripHtml(row.description),
@@ -880,7 +924,6 @@ function saveItem() {
 	if (!(+r.amount > 0)) missing.push(__("Amount"))
 	const travel = itemNeedsTravel.value
 	if (travel && !r.mode_of_travel) missing.push(__("Mode of Travel"))
-	if (travel && !(+r.distance_km > 0)) missing.push(__("KM Travelled"))
 	if (missing.length) {
 		itemDialog.error = __("Please fill: {0}", [missing.join(", ")])
 		return
@@ -889,7 +932,7 @@ function saveItem() {
 	const updated = {
 		...r,
 		mode_of_travel: travel ? r.mode_of_travel : "",
-		distance_km: travel ? +r.distance_km : 0,
+		distance_km: travel ? Math.max(+r.distance_km || 0, 0) : 0,
 		bill_attachments: itemDialog.bills.join("\n"),
 		bill_attachment: itemDialog.bills[0] || "",
 		sanctioned_amount: r.amount,
@@ -905,16 +948,18 @@ function validate() {
 	const missing = []
 	if (!employee.value) missing.push(__("Employee"))
 	if (!c.claim_type) missing.push(__("Claim Type"))
-	if (!c.expense_category) missing.push(__("Expense Category"))
-	if (category.value?.sub_types?.length && !c.expense_sub_type)
-		missing.push(__(category.value.sub_type_label || "Sub Type"))
+	if (isCompany.value) {
+		if (!c.expense_category) missing.push(__("Expense Category"))
+		if (category.value?.sub_types?.length && !c.expense_sub_type)
+			missing.push(__(category.value.sub_type_label || "Sub Type"))
+	}
 	;(c.expenses || []).forEach((r, i) => {
 		const rc = findCategory(r.expense_type)
+		if (!r.expense_type) missing.push(__("Row {0}: {1}", [i + 1, __("Expense Category")]))
 		if (rc?.sub_types?.length && !r.expense_sub_type)
 			missing.push(__("Row {0}: {1}", [i + 1, __(rc.sub_type_label || "Sub Type")]))
 		if (needsTravel(r.expense_type, r.expense_sub_type)) {
 			if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]))
-			if (!(+r.distance_km > 0)) missing.push(__("Row {0}: {1}", [i + 1, __("KM Travelled")]))
 		}
 	})
 	if (showStudent.value) {
@@ -950,6 +995,15 @@ async function save(submit) {
 		"reason_for_cancellation",
 		...STUDENT_FIELDS.map((f) => f.fieldname),
 	].forEach((f) => (data[f] = c[f] ?? null))
+	if (!isCompany.value) {
+		// Personal Expense: the server takes these from the first expense item
+		data.expense_category = null
+		data.expense_sub_type = null
+	}
+	if (!showStudent.value) {
+		// do not keep student details typed in for a category that is no longer selected
+		;[...STUDENT_FIELDS.map((f) => f.fieldname), "reason_for_cancellation"].forEach((f) => (data[f] = null))
+	}
 
 	saving.value = submit
 	try {

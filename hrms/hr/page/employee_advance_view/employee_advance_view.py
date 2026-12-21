@@ -198,3 +198,20 @@ def apply_advance_action(name: str, action: str) -> str:
 		frappe.throw(_("Not a valid Workflow Action"))
 	apply_workflow(doc.as_dict(), action)
 	return name
+
+
+def get_advance_print_context(doc) -> dict:
+	"""Data the "Employee Advance Page" print format shows, laid out like the advance page.
+
+	Called from Jinja while printing, where read permission on the advance is already checked.
+	"""
+	state = doc.get("workflow_state") or ("Draft" if doc.docstatus == 0 else doc.status)
+	return {
+		"state": state,
+		"employee": get_employee_details(doc.employee, check_permission=False) if doc.employee else {},
+		"approval_levels": get_approval_levels(doc, state, get_level_fields()),
+		"timeline": get_timeline(doc),
+		"attachments": get_attachments(doc.name),
+		"claims": get_linked_claims(doc.name),
+		"owner_name": get_fullname(doc.owner),
+	}

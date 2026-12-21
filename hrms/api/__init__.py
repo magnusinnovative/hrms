@@ -145,13 +145,30 @@ def get_attendance_calendar_events(from_date: str, to_date: str) -> dict[str, st
 	return events
 
 
-def get_attendance_for_calendar(employee: str, from_date: str, to_date: str) -> list[dict[str, str]]:
+# when a day has more than one submitted attendance (one per shift), the calendar shows the best status
+CALENDAR_STATUS_PRIORITY = ("Present", "Work From Home", "Half Day", "On Leave", "Absent")
+
+
+def get_attendance_for_calendar(employee: str, from_date: str, to_date: str) -> dict:
 	attendance = frappe.get_all(
 		"Attendance",
 		{"employee": employee, "attendance_date": ["between", [from_date, to_date]], "docstatus": 1},
 		["attendance_date", "status"],
 	)
-	return {d["attendance_date"]: d["status"] for d in attendance}
+
+	def rank(status):
+		return (
+			CALENDAR_STATUS_PRIORITY.index(status)
+			if status in CALENDAR_STATUS_PRIORITY
+			else len(CALENDAR_STATUS_PRIORITY)
+		)
+
+	by_date = {}
+	for d in attendance:
+		date = getdate(d["attendance_date"])
+		if date not in by_date or rank(d["status"]) < rank(by_date[date]):
+			by_date[date] = d["status"]
+	return by_date
 
 
 def get_holidays_for_calendar(employee: str, from_date: str, to_date: str) -> list[str]:
@@ -771,12 +788,12 @@ def delete_attachment(filename: str):
 
 
 @frappe.whitelist()
-def _download_pdf(doctype: str, docname: str) -> str:
+def _download_pdf(doctype: str, docname: str, format: str | None = None) -> str:
 	import base64
 
 	from frappe.utils.print_format import download_pdf
 
-	default_print_format = frappe.get_meta(doctype).default_print_format or "Standard"
+	default_print_format = format or frappe.get_meta(doctype).default_print_format or "Standard"
 
 	try:
 		download_pdf(doctype, docname, format=default_print_format)

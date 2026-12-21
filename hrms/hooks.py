@@ -91,6 +91,8 @@ website_route_rules = [
 jinja = {
 	"methods": [
 		"hrms.utils.get_country",
+		"hrms.hr.page.expense_claim_view.expense_claim_view.get_claim_print_context",
+		"hrms.hr.page.employee_advance_view.employee_advance_view.get_advance_print_context",
 	],
 }
 

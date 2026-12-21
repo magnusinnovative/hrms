@@ -16,6 +16,8 @@ from hrms.hr.doctype.expense_claim.expense_claim import get_bill_urls, get_sub_t
 
 CHOOSE_EMPLOYEE_ROLES = ("HR Manager", "HR User", "System Manager")
 FULL_FORM_ROLES = ("HR Manager", "HR User", "System Manager", "Accounts User", "Accounts Manager")
+# Company Expense: Expense Category / sub type are chosen on the claim.
+# Personal Expense: they are chosen per item and the claim's own are set from the first item.
 HEADER_FIELDS = (
 	"claim_type",
 	"expense_category",
@@ -117,11 +119,11 @@ def get_categories() -> list[dict]:
 	return categories
 
 
-def get_employee_details(employee: str) -> dict:
+def get_employee_details(employee: str, check_permission: bool = True) -> dict:
 	details = frappe.db.get_value("Employee", employee, EMPLOYEE_FIELDS, as_dict=True)
 	if not details:
 		frappe.throw(_("Employee {0} not found").format(employee))
-	if details.user_id != frappe.session.user:
+	if check_permission and details.user_id != frappe.session.user:
 		frappe.has_permission("Employee", "read", employee, throw=True)
 	details["email"] = details.prefered_email or details.company_email or details.personal_email
 	details["currency"] = erpnext.get_company_currency(details.company)
@@ -307,7 +309,8 @@ def save_claim(data: str | dict, submit: int = 0) -> str:
 	for row in data.get("expenses") or []:
 		row = frappe._dict(row)
 		values = {fieldname: row.get(fieldname) for fieldname in ROW_FIELDS}
-		values["expense_type"] = values["expense_type"] or data.get("expense_category")
+		if data.get("claim_type") == "Company Expense":
+			values["expense_type"] = values["expense_type"] or data.get("expense_category")
 		values["sanctioned_amount"] = flt(row.amount)
 		doc.append("expenses", values)
 
@@ -402,3 +405,27 @@ def set_employee_photo(employee: str, file_url: str) -> str:
 		frappe.has_permission("Employee", "write", employee, throw=True)
 	frappe.db.set_value("Employee", employee, "image", file_url)
 	return file_url
+
+
+def get_claim_print_context(doc) -> dict:
+	"""Data the "Expense Claim Page" print format shows, laid out like the claim page.
+
+	Called from Jinja while printing, where read permission on the claim is already checked,
+	so the employee details are read without a separate Employee permission check.
+	"""
+	state = doc.get("workflow_state") or doc.get("approval_status") or "Draft"
+	sub_type_label = (
+		frappe.db.get_value("Expense Claim Type", doc.expense_category, "sub_type_label")
+		if doc.get("expense_category")
+		else None
+	)
+	return {
+		"state": state,
+		"sub_type_label": sub_type_label or _("Sub Type"),
+		"employee": get_employee_details(doc.employee, check_permission=False) if doc.employee else {},
+		"approval_levels": get_approval_levels(doc, state),
+		"timeline": get_timeline(doc),
+		"attachments": get_attachments(doc),
+		"owner_name": get_fullname(doc.owner),
+		"bills": {row.name: get_bill_urls(row.bill_attachments) or ([row.bill_attachment] if row.get("bill_attachment") else []) for row in doc.expenses},
+	}
