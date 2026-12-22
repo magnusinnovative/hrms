@@ -97,66 +97,21 @@
 							<p v-if="!categoryOptions.length" class="text-xs text-orange-700 bg-orange-50 rounded p-2 mb-3">
 								{{ __("No Expense Claim Type is set up for {0}.", [__(claim.claim_type)]) }}
 							</p>
-							<!-- Company Expense: category / sub type on the claim; Personal Expense: on each item -->
-							<template v-if="isCompany">
-								<label class="ecm-label ecm-reqd">{{ __("Expense Category") }}</label>
-								<select v-model="claim.expense_category" class="ecm-input" @change="onCategoryChange">
-									<option value="">{{ __("Select Expense Category") }}</option>
-									<option v-for="c in categoryOptions" :key="c.name" :value="c.name">{{ __(c.name) }}</option>
-								</select>
-								<template v-if="category?.sub_types?.length">
-									<label class="ecm-label ecm-reqd mt-3">{{ __(category.sub_type_label || "Sub Type") }}</label>
-									<select v-model="claim.expense_sub_type" class="ecm-input" @change="onSubTypeChange">
-										<option value="">{{ __("Select {0}", [__(category.sub_type_label || "Sub Type")]) }}</option>
-										<option v-for="s in category.sub_types" :key="s" :value="s">{{ __(s) }}</option>
-									</select>
-								</template>
-							</template>
-							<p v-else class="text-xs text-gray-500 -mt-2 mb-3">
+							<!-- Expense Category, sub type, travel and student details are entered on each item -->
+							<p class="text-xs text-gray-500 -mt-2 mb-3">
 								{{ __("Add each expense below as an Expense Item and pick its Expense Category there.") }}
 							</p>
 						</template>
-						<div v-else-if="isCompany" class="grid grid-cols-2 gap-2">
-							<div>
-								<div class="ecm-label">{{ __("Expense Category") }}</div>
-								<div class="ecm-readonly">{{ claim.expense_category || "-" }}</div>
-							</div>
-							<div v-if="claim.expense_sub_type">
-								<div class="ecm-label">{{ __(category?.sub_type_label || "Sub Type") }}</div>
-								<div class="ecm-readonly">{{ claim.expense_sub_type }}</div>
-							</div>
-						</div>
 
-						<!-- Student details -->
-						<div v-if="showStudent" class="border rounded-lg p-3 mt-3">
+						<!-- Student details of claims made before they moved to the expense items -->
+						<div v-if="!editing && claim.student_name" class="border rounded-lg p-3 mt-3">
 							<div class="text-sm font-semibold text-green-700 mb-2">{{ __("Student Details") }}</div>
 							<div v-for="f in STUDENT_FIELDS" :key="f.fieldname" class="mb-2">
-								<label class="ecm-label" :class="{ 'ecm-reqd': f.reqd && editing }">{{ f.label }}</label>
-								<input
-									v-if="editing"
-									v-model="claim[f.fieldname]"
-									:type="f.type || 'text'"
-									:placeholder="f.placeholder"
-									class="ecm-input"
-									:min="f.type === 'number' ? 0 : undefined"
-								/>
-								<div v-else class="ecm-readonly">{{ displayStudent(f) }}</div>
-								<div v-if="f.help && editing" class="text-xs text-green-700 mt-0.5">{{ f.help }}</div>
+								<div class="ecm-label">{{ f.label }}</div>
+								<div class="ecm-readonly">{{ displayStudent(claim, f) }}</div>
 							</div>
-							<label class="ecm-label" :class="{ 'ecm-reqd': editing }">{{ __("Reason for Cancellation") }}</label>
-							<template v-if="editing">
-								<textarea
-									v-model="claim.reason_for_cancellation"
-									rows="3"
-									maxlength="500"
-									class="ecm-input"
-									:placeholder="__('Enter reason for cancellation')"
-								/>
-								<div class="text-xs text-gray-500 text-right">
-									{{ (claim.reason_for_cancellation || "").length }} / 500
-								</div>
-							</template>
-							<div v-else class="ecm-readonly">{{ claim.reason_for_cancellation || "-" }}</div>
+							<div class="ecm-label">{{ __("Reason for Cancellation") }}</div>
+							<div class="ecm-readonly">{{ claim.reason_for_cancellation || "-" }}</div>
 						</div>
 
 						<label class="ecm-label mt-3" :class="{ 'ecm-reqd': editing }">{{ __("Description") }}</label>
@@ -195,6 +150,14 @@
 									<div v-if="row.mode_of_travel || +row.distance_km" class="text-xs text-gray-500">
 										{{ __("Mode of Travel") }}: {{ row.mode_of_travel ? __(row.mode_of_travel) : "-" }}
 										<span v-if="+row.distance_km"> · {{ +row.distance_km }} KM</span>
+									</div>
+									<div v-if="row.student_name" class="text-xs text-gray-500">
+										{{ __("Student") }}: {{ row.student_name }}<span v-if="row.student_mid"> ({{ row.student_mid }})</span>
+										<span v-if="row.rm_name"> · {{ __("RM") }}: {{ row.rm_name }}</span>
+										<span v-if="row.orientation_manager_name"> · {{ __("OM") }}: {{ row.orientation_manager_name }}</span>
+										· {{ __("Fee Paid") }}: {{ money(row.total_fee_paid) }}
+										<span v-if="row.admission_date"> · {{ __("Admission") }}: {{ formatDate(row.admission_date) }}</span>
+										<div v-if="row.reason_for_cancellation">{{ __("Reason") }}: {{ row.reason_for_cancellation }}</div>
 									</div>
 									<div v-if="row.payment_to || row.payment_mode" class="text-xs text-gray-500">
 										{{ __("Payment To") }}: {{ row.payment_to || "-" }}
@@ -494,6 +457,37 @@
 								/>
 							</div>
 						</template>
+						<!-- Student details, for categories that ask for them (e.g. Refund) -->
+						<div v-if="itemNeedsStudent" class="border rounded-lg p-3">
+							<div class="text-sm font-semibold text-green-700 mb-2">{{ __("Student Details") }}</div>
+							<div v-for="f in STUDENT_FIELDS" :key="f.fieldname" class="mb-2">
+								<label class="ecm-label" :class="{ 'ecm-reqd': f.reqd }">{{ f.label }}</label>
+								<input
+									v-if="f.type === 'number'"
+									v-model.number="itemDialog.row[f.fieldname]"
+									type="number"
+									min="0"
+									:placeholder="f.placeholder"
+									class="ecm-input"
+								/>
+								<input
+									v-else
+									v-model="itemDialog.row[f.fieldname]"
+									:type="f.type || 'text'"
+									:placeholder="f.placeholder"
+									class="ecm-input"
+								/>
+								<div v-if="f.help" class="text-xs text-green-700 mt-0.5">{{ f.help }}</div>
+							</div>
+							<label class="ecm-label ecm-reqd">{{ __("Reason for Cancellation") }}</label>
+							<textarea
+								v-model="itemDialog.row.reason_for_cancellation"
+								rows="2"
+								maxlength="500"
+								class="ecm-input"
+								:placeholder="__('Enter reason for cancellation')"
+							/>
+						</div>
 						<div>
 							<label class="ecm-label ecm-reqd">{{ __("Description") }}</label>
 							<textarea v-model="itemDialog.row.description" rows="2" class="ecm-input" />
@@ -629,10 +623,6 @@ const reviewing = computed(() => !!ctx.value?.can_review)
 const employee = computed(() => ctx.value?.employee)
 const currency = computed(() => claim.value.currency || employee.value?.currency)
 const isCompany = computed(() => claim.value.claim_type === "Company Expense")
-// Company Expense only: the claim's own Expense Category (default for its items)
-const category = computed(() =>
-	isCompany.value ? ctx.value?.categories.find((c) => c.name === claim.value.expense_category) : null
-)
 const categoryOptions = computed(() =>
 	(ctx.value?.categories || []).filter((c) => c.claim_category === claim.value.claim_type)
 )
@@ -654,17 +644,14 @@ function billsOf(row) {
 	return bills
 }
 const fileName = (url) => decodeURIComponent(url.split("/").pop())
-// student details are needed when the claim or any item uses such a category; only categories
-// of the selected claim type count, so an item left over from another claim type never shows them
-const showStudent = computed(() => {
-	if (!editing.value) return !!claim.value.requires_student_details
-	const names = (claim.value.expenses || []).map((r) => r.expense_type)
-	if (isCompany.value) names.push(claim.value.expense_category)
-	return names.some((n) => {
-		const c = findCategory(n)
-		return c?.requires_student_details && c.claim_category === claim.value.claim_type
-	})
-})
+// student details are entered on the expense items whose category asks for them (e.g. Refund);
+// only categories of the selected claim type count
+const STUDENT_FIELDNAMES = [...STUDENT_FIELDS.map((f) => f.fieldname), "reason_for_cancellation"]
+const needsStudent = (categoryName) => {
+	const c = findCategory(categoryName)
+	return Boolean(c?.requires_student_details && c.claim_category === claim.value.claim_type)
+}
+const itemNeedsStudent = computed(() => needsStudent(itemDialog.row.expense_type))
 const totalClaimed = computed(() => (claim.value.expenses || []).reduce((s, r) => s + (+r.amount || 0), 0))
 const totalApproved = computed(() =>
 	(claim.value.expenses || []).reduce((s, r) => s + (+r.sanctioned_amount || 0), 0)
@@ -704,6 +691,13 @@ function load() {
 			claim.value = data.claim
 				? JSON.parse(JSON.stringify(data.claim))
 				: { claim_type: "", expenses: [], state: "Draft" }
+			// drafts made before student details moved to the items kept them on the claim
+			if (data.can_edit && claim.value.student_name) {
+				claim.value.expenses.forEach((row) => {
+					if (needsStudent(row.expense_type) && !row.student_name)
+						STUDENT_FIELDNAMES.forEach((f) => (row[f] = claim.value[f]))
+				})
+			}
 			pendingFiles.value = []
 		})
 		.catch((e) => showError(e))
@@ -734,8 +728,8 @@ function stripHtml(html) {
 	div.innerHTML = html || ""
 	return div.textContent
 }
-function displayStudent(f) {
-	const v = claim.value[f.fieldname]
+function displayStudent(source, f) {
+	const v = source[f.fieldname]
 	if (f.type === "number") return money(v)
 	if (f.type === "date") return formatDate(v) || "-"
 	return v || "-"
@@ -781,8 +775,6 @@ function showSuccess(text) {
 
 // ---------- field changes ----------
 function onClaimTypeChange() {
-	claim.value.expense_category = ""
-	claim.value.expense_sub_type = ""
 	// drop expense items whose category does not belong to the new claim type
 	const expenses = claim.value.expenses || []
 	const kept = expenses.filter((r) => findCategory(r.expense_type)?.claim_category === claim.value.claim_type)
@@ -808,16 +800,6 @@ function printDoc() {
 }
 function downloadDoc() {
 	downloadPDF({ doctype: "Expense Claim", docname: props.id, format: PRINT_FORMAT })
-}
-
-function onCategoryChange() {
-	claim.value.expense_sub_type = ""
-}
-function onSubTypeChange() {
-	claim.value.expenses.forEach((r) => {
-		if (r.expense_type === claim.value.expense_category && !r.expense_sub_type)
-			r.expense_sub_type = claim.value.expense_sub_type
-	})
 }
 
 // ---------- files ----------
@@ -892,18 +874,13 @@ function openItem(idx = null) {
 		showError({ message: __("Select the Claim Type first") })
 		return
 	}
-	if (isCompany.value && !claim.value.expense_category) {
-		showError({ message: __("Select the Expense Category first") })
-		return
-	}
 	const row = idx === null ? {} : claim.value.expenses[idx]
 	itemDialog.idx = idx
 	itemDialog.error = ""
 	itemDialog.row = {
 		expense_date: dayjs().format("YYYY-MM-DD"),
-		// Company Expense items default to the claim's category and sub type
-		expense_type: isCompany.value ? claim.value.expense_category : "",
-		expense_sub_type: isCompany.value ? claim.value.expense_sub_type || "" : "",
+		expense_type: "",
+		expense_sub_type: "",
 		payment_mode: "",
 		...row,
 		description: stripHtml(row.description),
@@ -924,6 +901,15 @@ function saveItem() {
 	if (!(+r.amount > 0)) missing.push(__("Amount"))
 	const travel = itemNeedsTravel.value
 	if (travel && !r.mode_of_travel) missing.push(__("Mode of Travel"))
+	const student = itemNeedsStudent.value
+	if (student) {
+		STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
+			const v = r[f.fieldname]
+			if (v === null || v === undefined || v === "") missing.push(f.label)
+		})
+		if (!(r.reason_for_cancellation || "").trim()) missing.push(__("Reason for Cancellation"))
+		if (+r.total_fee_paid < 0) missing.push(__("Total Fee Paid (cannot be negative)"))
+	}
 	if (missing.length) {
 		itemDialog.error = __("Please fill: {0}", [missing.join(", ")])
 		return
@@ -933,6 +919,7 @@ function saveItem() {
 		...r,
 		mode_of_travel: travel ? r.mode_of_travel : "",
 		distance_km: travel ? Math.max(+r.distance_km || 0, 0) : 0,
+		...Object.fromEntries(STUDENT_FIELDNAMES.map((f) => [f, student ? r[f] ?? null : null])),
 		bill_attachments: itemDialog.bills.join("\n"),
 		bill_attachment: itemDialog.bills[0] || "",
 		sanctioned_amount: r.amount,
@@ -948,11 +935,6 @@ function validate() {
 	const missing = []
 	if (!employee.value) missing.push(__("Employee"))
 	if (!c.claim_type) missing.push(__("Claim Type"))
-	if (isCompany.value) {
-		if (!c.expense_category) missing.push(__("Expense Category"))
-		if (category.value?.sub_types?.length && !c.expense_sub_type)
-			missing.push(__(category.value.sub_type_label || "Sub Type"))
-	}
 	;(c.expenses || []).forEach((r, i) => {
 		const rc = findCategory(r.expense_type)
 		if (!r.expense_type) missing.push(__("Row {0}: {1}", [i + 1, __("Expense Category")]))
@@ -961,14 +943,15 @@ function validate() {
 		if (needsTravel(r.expense_type, r.expense_sub_type)) {
 			if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]))
 		}
+		if (needsStudent(r.expense_type)) {
+			STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
+				const v = r[f.fieldname]
+				if (v === null || v === undefined || v === "") missing.push(__("Row {0}: {1}", [i + 1, f.label]))
+			})
+			if (!(r.reason_for_cancellation || "").trim())
+				missing.push(__("Row {0}: {1}", [i + 1, __("Reason for Cancellation")]))
+		}
 	})
-	if (showStudent.value) {
-		STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
-			const v = c[f.fieldname]
-			if (v === null || v === undefined || v === "") missing.push(f.label)
-		})
-		if (!(c.reason_for_cancellation || "").trim()) missing.push(__("Reason for Cancellation"))
-	}
 	if (!(c.claim_description || "").trim()) missing.push(__("Description"))
 	if (!c.expenses?.length) missing.push(__("At least one Expense Item"))
 	if (missing.length) {
@@ -987,23 +970,7 @@ async function save(submit) {
 		attachments: pendingFiles.value.map((f) => f.name),
 		expenses: c.expenses,
 	}
-	;[
-		"claim_type",
-		"expense_category",
-		"expense_sub_type",
-		"claim_description",
-		"reason_for_cancellation",
-		...STUDENT_FIELDS.map((f) => f.fieldname),
-	].forEach((f) => (data[f] = c[f] ?? null))
-	if (!isCompany.value) {
-		// Personal Expense: the server takes these from the first expense item
-		data.expense_category = null
-		data.expense_sub_type = null
-	}
-	if (!showStudent.value) {
-		// do not keep student details typed in for a category that is no longer selected
-		;[...STUDENT_FIELDS.map((f) => f.fieldname), "reason_for_cancellation"].forEach((f) => (data[f] = null))
-	}
+	;["claim_type", "claim_description"].forEach((f) => (data[f] = c[f] ?? null))
 
 	saving.value = submit
 	try {

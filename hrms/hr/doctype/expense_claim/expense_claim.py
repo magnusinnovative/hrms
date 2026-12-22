@@ -8,7 +8,7 @@ from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.model.workflow import get_workflow_name
 from frappe.query_builder.functions import Sum
-from frappe.utils import add_days, cstr, flt, get_link_to_form, getdate, today
+from frappe.utils import add_days, cint, cstr, flt, get_link_to_form, getdate, today
 
 import erpnext
 from erpnext.accounts.doctype.repost_accounting_ledger.repost_accounting_ledger import (
@@ -44,6 +44,17 @@ class ExpenseApproverIdentityError(frappe.ValidationError):
 
 class MismatchError(frappe.ValidationError):
 	pass
+
+
+STUDENT_FIELDS = (
+	"student_name",
+	"student_mid",
+	"rm_name",
+	"orientation_manager_name",
+	"total_fee_paid",
+	"admission_date",
+	"reason_for_cancellation",
+)
 
 
 class ExpenseClaim(AccountsController, PWANotificationsMixin):
@@ -592,9 +603,9 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 	def validate_claim_details(self):
 		"""Claim Type / Expense Category rules used by the Expense Claim page.
 
-		Company Expense: the claim's Expense Category (and sub type) is chosen on the claim and is
-		the default for the items. Personal Expense: each item picks its own Expense Category, sub
-		type and travel details, and the claim's Expense Category / sub type mirror the first item.
+		Each expense item picks its own Expense Category (of the claim's Claim Type) and carries the
+		details that category asks for: sub type, travel details and student details. The claim's
+		Expense Category / sub type mirror the first item so list filters and reports keep working.
 		"""
 		if not self.claim_type:
 			return
@@ -630,66 +641,63 @@ class ExpenseClaim(AccountsController, PWANotificationsMixin):
 				categories[name] = category
 			return categories[name]
 
-		header_level = self.claim_type == "Company Expense"
-		if header_level:
-			if not self.expense_category:
-				frappe.throw(_("Expense Category is mandatory"))
-			header = get_category(self.expense_category)
-			if header.sub_types and self.expense_sub_type not in header.sub_types:
-				frappe.throw(_("{0} is mandatory").format(_(header.sub_type_label or "Sub Type")))
-			if not header.sub_types:
-				self.expense_sub_type = None
-
 		for row in self.expenses:
-			row.expense_type = row.expense_type or (self.expense_category if header_level else None)
 			if not row.expense_type:
 				frappe.throw(_("Row {0}: Expense Category is mandatory").format(row.idx))
 			category = get_category(row.expense_type)
 			if not category.sub_types:
 				row.expense_sub_type = None
-			else:
-				if header_level and not row.expense_sub_type and row.expense_type == self.expense_category:
-					row.expense_sub_type = self.expense_sub_type
-				if row.expense_sub_type not in category.sub_types:
-					frappe.throw(
-						_("Row {0}: {1} is mandatory for {2}").format(
-							row.idx, _(category.sub_type_label or "Sub Type"), frappe.bold(row.expense_type)
-						)
+			elif row.expense_sub_type not in category.sub_types:
+				frappe.throw(
+					_("Row {0}: {1} is mandatory for {2}").format(
+						row.idx, _(category.sub_type_label or "Sub Type"), frappe.bold(row.expense_type)
 					)
+				)
 			self.validate_travel_details(row, category)
+			self.validate_student_details(row, category)
 
-		if not header_level:
-			# Personal Expense: categories are picked per item; the claim keeps the first item's
-			# values so list filters and reports on the claim still work
-			first = self.expenses[0] if self.expenses else None
-			self.expense_category = first.expense_type if first else None
-			self.expense_sub_type = first.expense_sub_type if first else None
+		first = self.expenses[0] if self.expenses else None
+		self.expense_category = first.expense_type if first else None
+		self.expense_sub_type = first.expense_sub_type if first else None
 
-		self.requires_student_details = int(any(c.requires_student_details for c in categories.values()))
-		if self.requires_student_details:
-			for fieldname in ("student_name", "rm_name", "orientation_manager_name", "reason_for_cancellation"):
-				if not cstr(self.get(fieldname)).strip():
-					frappe.throw(_("{0} is mandatory").format(_(self.meta.get_label(fieldname))))
-			if self.total_fee_paid is None or flt(self.total_fee_paid) < 0:
-				frappe.throw(_("Total Fee Paid is mandatory (0 is allowed)"))
-		else:
-			# student details only belong to categories that ask for them
-			for fieldname in (
-				"student_name",
-				"student_mid",
-				"rm_name",
-				"orientation_manager_name",
-				"total_fee_paid",
-				"admission_date",
-				"reason_for_cancellation",
-			):
-				self.set(fieldname, None)
+		self.requires_student_details = int(any(row.requires_student_details for row in self.expenses))
+		# student details now live on the items; drafts made earlier had them on the claim
+		# (copied into the items above), so the claim's own are cleared
+		for fieldname in STUDENT_FIELDS:
+			self.set(fieldname, None)
 
 		if not cstr(self.claim_description).strip():
 			frappe.throw(_("Description is mandatory"))
 
 		if not self.expected_approval_date:
 			self.expected_approval_date = add_days(getdate(self.posting_date or today()), 3)
+
+	def validate_student_details(self, row, category):
+		"""Student details are needed on items whose category asks for them (e.g. Refund)."""
+		row.requires_student_details = cint(category.requires_student_details)
+		if not row.requires_student_details:
+			for fieldname in STUDENT_FIELDS:
+				row.set(fieldname, None)
+			return
+
+		# drafts made before student details moved to the items kept them on the claim
+		if not cstr(row.student_name).strip() and cstr(self.get("student_name")).strip():
+			for fieldname in STUDENT_FIELDS:
+				row.set(fieldname, self.get(fieldname))
+
+		for fieldname in ("student_name", "rm_name", "orientation_manager_name", "reason_for_cancellation"):
+			if not cstr(row.get(fieldname)).strip():
+				frappe.throw(
+					_("Row {0}: {1} is mandatory for {2}").format(
+						row.idx, _(row.meta.get_label(fieldname)), frappe.bold(row.expense_type)
+					)
+				)
+		if row.total_fee_paid is None or flt(row.total_fee_paid) < 0:
+			frappe.throw(
+				_("Row {0}: Total Fee Paid is mandatory for {1} (0 is allowed)").format(
+					row.idx, frappe.bold(row.expense_type)
+				)
+			)
 
 	def validate_travel_details(self, row, category):
 		"""Mode of Travel is needed for sub types like Fuel Reimbursement; KM Travelled is optional."""

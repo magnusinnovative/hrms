@@ -12,24 +12,15 @@ from frappe.utils import cint, cstr, flt, get_fullname, today
 
 import erpnext
 
-from hrms.hr.doctype.expense_claim.expense_claim import get_bill_urls, get_sub_types
+from hrms.hr.doctype.expense_claim.expense_claim import STUDENT_FIELDS, get_bill_urls, get_sub_types
 
 CHOOSE_EMPLOYEE_ROLES = ("HR Manager", "HR User", "System Manager")
 FULL_FORM_ROLES = ("HR Manager", "HR User", "System Manager", "Accounts User", "Accounts Manager")
-# Company Expense: Expense Category / sub type are chosen on the claim.
-# Personal Expense: they are chosen per item and the claim's own are set from the first item.
+# Expense Category, sub type, travel and student details are chosen on each expense item
+# (the claim's Expense Category / sub type are set from the first item)
 HEADER_FIELDS = (
 	"claim_type",
-	"expense_category",
-	"expense_sub_type",
 	"claim_description",
-	"student_name",
-	"student_mid",
-	"rm_name",
-	"orientation_manager_name",
-	"total_fee_paid",
-	"admission_date",
-	"reason_for_cancellation",
 )
 ROW_FIELDS = (
 	"expense_date",
@@ -42,6 +33,7 @@ ROW_FIELDS = (
 	"mode_of_travel",
 	"distance_km",
 	"bill_attachments",
+	*STUDENT_FIELDS,
 )
 EMPLOYEE_FIELDS = (
 	"name",
@@ -309,8 +301,6 @@ def save_claim(data: str | dict, submit: int = 0) -> str:
 	for row in data.get("expenses") or []:
 		row = frappe._dict(row)
 		values = {fieldname: row.get(fieldname) for fieldname in ROW_FIELDS}
-		if data.get("claim_type") == "Company Expense":
-			values["expense_type"] = values["expense_type"] or data.get("expense_category")
 		values["sanctioned_amount"] = flt(row.amount)
 		doc.append("expenses", values)
 
@@ -414,14 +404,8 @@ def get_claim_print_context(doc) -> dict:
 	so the employee details are read without a separate Employee permission check.
 	"""
 	state = doc.get("workflow_state") or doc.get("approval_status") or "Draft"
-	sub_type_label = (
-		frappe.db.get_value("Expense Claim Type", doc.expense_category, "sub_type_label")
-		if doc.get("expense_category")
-		else None
-	)
 	return {
 		"state": state,
-		"sub_type_label": sub_type_label or _("Sub Type"),
 		"employee": get_employee_details(doc.employee, check_permission=False) if doc.employee else {},
 		"approval_levels": get_approval_levels(doc, state),
 		"timeline": get_timeline(doc),

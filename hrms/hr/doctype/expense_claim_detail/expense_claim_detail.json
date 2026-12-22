@@ -16,6 +16,16 @@
   "bill_attachment",
   "bill_attachments",
   "default_account",
+  "requires_student_details",
+  "student_details_section",
+  "student_name",
+  "student_mid",
+  "rm_name",
+  "column_break_student",
+  "orientation_manager_name",
+  "total_fee_paid",
+  "admission_date",
+  "reason_for_cancellation",
   "description_sb",
   "description",
   "amounts_sb",
@@ -61,8 +71,8 @@
   {
    "fieldname": "expense_sub_type",
    "fieldtype": "Data",
-   "label": "Sub Type",
-   "in_list_view": 0
+   "in_list_view": 0,
+   "label": "Sub Type"
   },
   {
    "fieldname": "payment_to",
@@ -76,18 +86,18 @@
    "options": "\nCash\nBank"
   },
   {
+   "depends_on": "eval:doc.mode_of_travel || doc.distance_km",
    "fieldname": "mode_of_travel",
    "fieldtype": "Select",
    "label": "Mode of Travel",
-   "options": "\nBike\nCar\nOther",
-   "depends_on": "eval:doc.mode_of_travel || doc.distance_km"
+   "options": "\nBike\nCar\nOther"
   },
   {
+   "depends_on": "eval:doc.mode_of_travel || doc.distance_km",
    "fieldname": "distance_km",
    "fieldtype": "Float",
    "label": "KM Travelled",
-   "precision": "2",
-   "depends_on": "eval:doc.mode_of_travel || doc.distance_km"
+   "precision": "2"
   },
   {
    "fieldname": "bill_attachment",
@@ -95,12 +105,12 @@
    "label": "Bill / Receipt"
   },
   {
+   "description": "All bills for this expense, one file per line",
    "fieldname": "bill_attachments",
    "fieldtype": "Small Text",
    "label": "Bills / Receipts",
-   "read_only": 1,
    "no_copy": 1,
-   "description": "All bills for this expense, one file per line"
+   "read_only": 1
   },
   {
    "depends_on": "expense_type",
@@ -207,12 +217,73 @@
    "print_hide": 1,
    "print_width": "150px",
    "width": "150px"
+  },
+  {
+   "default": "0",
+   "fieldname": "requires_student_details",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Requires Student Details",
+   "read_only": 1
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "student_details_section",
+   "fieldtype": "Section Break",
+   "label": "Student Details"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "student_name",
+   "fieldtype": "Data",
+   "label": "Student Name"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "student_mid",
+   "fieldtype": "Data",
+   "label": "MID"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "rm_name",
+   "fieldtype": "Data",
+   "label": "RM Name"
+  },
+  {
+   "fieldname": "column_break_student",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "orientation_manager_name",
+   "fieldtype": "Data",
+   "label": "Orientation Manager Name"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "total_fee_paid",
+   "fieldtype": "Currency",
+   "label": "Total Fee Paid",
+   "options": "currency"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "admission_date",
+   "fieldtype": "Date",
+   "label": "Admission / Registration Date"
+  },
+  {
+   "depends_on": "requires_student_details",
+   "fieldname": "reason_for_cancellation",
+   "fieldtype": "Small Text",
+   "label": "Reason for Cancellation"
   }
  ],
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 10:00:00.000000",
+ "modified": "2026-12-21 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Detail",

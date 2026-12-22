@@ -22,6 +22,7 @@ const STUDENT_FIELDS = [
 	},
 	{ fieldname: "admission_date", label: __("Admission / Registration Date"), type: "date" },
 ];
+const STUDENT_FIELDNAMES = [...STUDENT_FIELDS.map((f) => f.fieldname), "reason_for_cancellation"];
 const STATE_COLORS = {
 	Draft: "gray",
 	Approved: "green",
@@ -72,9 +73,19 @@ class ExpenseClaimView {
 				this.claim = this.ctx.claim
 					? JSON.parse(JSON.stringify(this.ctx.claim))
 					: { claim_type: "", expenses: [], state: "Draft" };
+				if (this.ctx.can_edit) this.copy_claim_student_details();
 				this.pending_files = [];
 				this.render();
 			});
+	}
+
+	// drafts made before student details moved to the items kept them on the claim
+	copy_claim_student_details() {
+		if (!this.claim.student_name) return;
+		(this.claim.expenses || []).forEach((row) => {
+			if (!this.needs_student_details(row.expense_type) || row.student_name) return;
+			STUDENT_FIELDNAMES.forEach((f) => (row[f] = this.claim[f]));
+		});
 	}
 
 	get editing() {
@@ -87,12 +98,6 @@ class ExpenseClaimView {
 
 	get currency() {
 		return this.claim.currency || this.ctx.employee?.currency;
-	}
-
-	// Company Expense: Expense Category / sub type are chosen on the claim (default for items).
-	// Personal Expense: they are chosen on each expense item.
-	get header_category() {
-		return this.is_company ? this.get_category(this.claim.expense_category) : null;
 	}
 
 	get_category(name) {
@@ -135,15 +140,26 @@ class ExpenseClaimView {
 		return `<div class="text-muted small">${frappe.utils.escape_html(parts.filter(Boolean).join(" · "))}</div>`;
 	}
 
-	// only categories of the selected claim type count, so an item left over from another
-	// claim type (e.g. a Company Expense "Refund") never brings up the student details
-	get needs_student_details() {
-		const names = (this.claim.expenses || []).map((r) => r.expense_type);
-		if (this.is_company) names.push(this.claim.expense_category);
-		return names.some((n) => {
-			const category = this.get_category(n);
-			return category?.requires_student_details && category.claim_category === this.claim.claim_type;
-		});
+	// student details are entered on the expense items whose category asks for them (e.g. Refund)
+	needs_student_details(category_name) {
+		const category = this.get_category(category_name);
+		return Boolean(category?.requires_student_details && category.claim_category === this.claim.claim_type);
+	}
+
+	student_text(row) {
+		if (!row.student_name) return "";
+		const esc = (v) => frappe.utils.escape_html(v || "");
+		const parts = [
+			`${__("Student")}: ${esc(row.student_name)}${row.student_mid ? ` (${esc(row.student_mid)})` : ""}`,
+			row.rm_name ? `${__("RM")}: ${esc(row.rm_name)}` : "",
+			row.orientation_manager_name ? `${__("OM")}: ${esc(row.orientation_manager_name)}` : "",
+			`${__("Fee Paid")}: ${this.money(row.total_fee_paid)}`,
+			row.admission_date ? `${__("Admission")}: ${frappe.datetime.str_to_user(row.admission_date)}` : "",
+		].filter(Boolean);
+		const reason = row.reason_for_cancellation
+			? `<div class="text-muted small">${__("Reason")}: ${esc(row.reason_for_cancellation)}</div>`
+			: "";
+		return `<div class="text-muted small">${parts.join(" · ")}</div>${reason}`;
 	}
 
 	// drop expense items whose category does not belong to the selected claim type
@@ -360,58 +376,35 @@ class ExpenseClaimView {
 		);
 	}
 
+	// Expense Category, sub type, travel and student details are entered on each expense item
 	claim_details_html() {
 		if (!this.claim.claim_type) return "";
 		const title = __("{0} Details", [__(this.claim.claim_type)]);
-		const category = this.header_category;
-		const sub_label = category?.sub_type_label || __("Sub Type");
-		const has_sub = category?.sub_types?.length;
 
 		if (!this.editing) {
-			const rows = [
-				this.is_company ? [__("Expense Category"), this.claim.expense_category] : null,
-				this.is_company && (has_sub || this.claim.expense_sub_type)
-					? [sub_label, this.claim.expense_sub_type]
-					: null,
-				[__("Description"), this.claim.claim_description],
-			].filter(Boolean);
-			let html = `<div class="ecv-grid">${rows
-				.map(([l, v]) => this.readonly_box(l, frappe.utils.escape_html(v || "-")))
-				.join("")}</div>`;
-			if (this.claim.requires_student_details) html += this.student_html();
+			let html = `<div class="ecv-grid">${this.readonly_box(
+				__("Description"),
+				frappe.utils.escape_html(this.claim.claim_description || "-")
+			)}</div>`;
+			// claims made before student details moved to the items
+			if (this.claim.student_name) html += this.student_html();
 			return this.section(title, html);
 		}
 
-		const categories = this.ctx.categories.filter((c) => c.claim_category === this.claim.claim_type);
-		const no_categories = categories.length
+		const has_categories = this.ctx.categories.some((c) => c.claim_category === this.claim.claim_type);
+		const no_categories = has_categories
 			? ""
 			: `<div class="ecv-warning">${__(
 					"No Expense Claim Type is set up for {0}. Set Claim Category on Expense Claim Type.",
 					[__(this.claim.claim_type)]
 			  )}</div>`;
-		const header = this.is_company
-			? `<div class="ecv-grid">
-				<div>
-					<label class="ecv-label reqd">${__("Expense Category")}</label>
-					${this.select_html("expense_category", categories.map((c) => c.name), __("Select Expense Category"))}
-				</div>
-				${
-					has_sub
-						? `<div>
-							<label class="ecv-label reqd">${__(sub_label)}</label>
-							${this.select_html("expense_sub_type", category.sub_types, __("Select {0}", [__(sub_label)]))}
-						</div>`
-						: ""
-				}
-			</div>`
-			: `<div class="ecv-help ecv-intro">${__(
-					"Add each expense below as an Expense Item and pick its Expense Category there."
-			  )}</div>`;
 
 		return this.section(
 			title,
-			`${no_categories}${header}
-			${this.needs_student_details ? this.student_html() : ""}
+			`${no_categories}
+			<div class="ecv-help ecv-intro">${__(
+				"Add each expense below as an Expense Item and pick its Expense Category there."
+			)}</div>
 			<div class="ecv-field">
 				<label class="ecv-label reqd">${__("Description")}</label>
 				<textarea class="form-control" rows="3" data-field="claim_description"
@@ -423,45 +416,25 @@ class ExpenseClaimView {
 		);
 	}
 
+	// read-only student details of claims made before they moved to the expense items
 	student_html() {
 		const value = (f) => this.claim[f.fieldname] ?? "";
 		const fields = STUDENT_FIELDS.map((f) => {
-			if (!this.editing) {
-				const v =
-					f.type === "number"
-						? this.money(value(f))
-						: f.type === "date"
-						? frappe.datetime.str_to_user(value(f))
-						: frappe.utils.escape_html(value(f));
-				return this.readonly_box(f.label, v || "-");
-			}
-			return `<div>
-				<label class="ecv-label ${f.reqd ? "reqd" : ""}">${f.label}</label>
-				<input class="form-control" type="${f.type || "text"}" data-field="${f.fieldname}"
-					${f.type === "number" ? 'min="0" step="0.01"' : ""}
-					placeholder="${f.placeholder || ""}" value="${frappe.utils.escape_html(String(value(f)))}">
-				${f.help ? `<div class="ecv-help ecv-help-accent">${f.help}</div>` : ""}
-			</div>`;
+			const v =
+				f.type === "number"
+					? this.money(value(f))
+					: f.type === "date"
+					? frappe.datetime.str_to_user(value(f))
+					: frappe.utils.escape_html(value(f));
+			return this.readonly_box(f.label, v || "-");
 		}).join("");
-		const reason = this.editing
-			? `<div class="ecv-field">
-				<label class="ecv-label reqd">${__("Reason for Cancellation")}</label>
-				<textarea class="form-control" rows="2" maxlength="500" data-field="reason_for_cancellation"
-					placeholder="${__("Enter reason for cancellation")}">${frappe.utils.escape_html(
-					this.claim.reason_for_cancellation || ""
-			  )}</textarea>
-				<div class="ecv-help text-right"><span class="ecv-count">${
-					(this.claim.reason_for_cancellation || "").length
-				}</span> / 500</div>
-			</div>`
-			: this.readonly_box(
-					__("Reason for Cancellation"),
-					frappe.utils.escape_html(this.claim.reason_for_cancellation || "-")
-			  );
 		return `<div class="ecv-subcard">
 			<div class="ecv-subcard-title">${__("Student Details")}</div>
 			<div class="ecv-grid ecv-grid-3">${fields}</div>
-			${reason}
+			${this.readonly_box(
+				__("Reason for Cancellation"),
+				frappe.utils.escape_html(this.claim.reason_for_cancellation || "-")
+			)}
 		</div>`;
 	}
 
@@ -516,15 +489,17 @@ class ExpenseClaimView {
 			case "expense_type":
 				return esc(row.expense_type);
 			case "description":
-				return `<div class="ecv-desc">${esc(frappe.utils.html2text(row.description || ""))}</div>`;
+				return `<div class="ecv-desc">${esc(frappe.utils.html2text(row.description || ""))}</div>${this.student_text(
+					row
+				)}`;
 			case "category":
 				return `${esc(row.expense_type)}${
 					row.expense_sub_type ? `<div class="text-muted small">${esc(row.expense_sub_type)}</div>` : ""
 				}${this.travel_text(row)}`;
 			case "description_bill":
-				return `<div class="ecv-desc">${esc(frappe.utils.html2text(row.description || ""))}</div>${
-					this.bills_of(row).length ? this.bill_links(row, true) : ""
-				}`;
+				return `<div class="ecv-desc">${esc(frappe.utils.html2text(row.description || ""))}</div>${this.student_text(
+					row
+				)}${this.bills_of(row).length ? this.bill_links(row, true) : ""}`;
 			case "payment":
 				return `${esc(row.payment_to) || "-"}${
 					row.payment_mode ? `<div class="text-muted small">${__(row.payment_mode)}</div>` : ""
@@ -842,23 +817,9 @@ class ExpenseClaimView {
 		if ($el.attr("type") === "number") value = value === "" ? null : flt(value);
 		this.claim[fieldname] = value;
 
-		if (fieldname === "reason_for_cancellation") {
-			$el.closest(".ecv-field").find(".ecv-count").text((value || "").length);
-		}
 		if (e.type !== "change") return;
 		if (fieldname === "claim_type") {
-			this.claim.expense_category = "";
-			this.claim.expense_sub_type = "";
 			this.remove_other_type_items();
-			this.render();
-		} else if (fieldname === "expense_category") {
-			this.claim.expense_sub_type = "";
-			this.render();
-		} else if (fieldname === "expense_sub_type") {
-			(this.claim.expenses || []).forEach((r) => {
-				if (r.expense_type === this.claim.expense_category && !r.expense_sub_type)
-					r.expense_sub_type = value;
-			});
 			this.render();
 		}
 	}
@@ -904,15 +865,8 @@ class ExpenseClaimView {
 			frappe.msgprint(__("Select the Claim Type first"));
 			return;
 		}
-		if (this.is_company && !this.claim.expense_category) {
-			frappe.msgprint(__("Select the Expense Category first"));
-			return;
-		}
 		const row = idx === undefined ? {} : this.claim.expenses[idx];
-		// Company Expense items default to the claim's category and sub type
-		const header_default = (category_name) =>
-			this.is_company && category_name === this.claim.expense_category ? this.claim.expense_sub_type : "";
-		const row_category = row.expense_type || (this.is_company ? this.claim.expense_category : "");
+		const row_category = row.expense_type || "";
 		const category = this.get_category(row_category);
 		const categories = this.ctx.categories
 			.filter((c) => c.claim_category === this.claim.claim_type)
@@ -937,6 +891,7 @@ class ExpenseClaimView {
 					if (!sub_types.includes(dialog.get_value("expense_sub_type")))
 						dialog.set_value("expense_sub_type", "");
 					toggle_travel();
+					toggle_student();
 				},
 			},
 			{
@@ -955,13 +910,10 @@ class ExpenseClaimView {
 			options: ["", ...sub_types],
 			reqd: sub_types.length ? 1 : 0,
 			hidden: sub_types.length ? 0 : 1,
-			default: row.expense_sub_type || header_default(row_category) || "",
+			default: row.expense_sub_type || "",
 			onchange: () => dialog && toggle_travel(),
 		});
-		const show_travel = this.needs_travel_details(
-			row_category,
-			row.expense_sub_type || header_default(row_category)
-		);
+		const show_travel = this.needs_travel_details(row_category, row.expense_sub_type);
 		fields.push({
 			fieldname: "mode_of_travel",
 			fieldtype: "Select",
@@ -1007,6 +959,37 @@ class ExpenseClaimView {
 				default: row.payment_mode,
 			});
 		}
+		// student details, for categories that ask for them (e.g. Refund)
+		const show_student = this.needs_student_details(row_category);
+		const student_hidden = show_student ? 0 : 1;
+		fields.push({
+			fieldname: "student_sec",
+			fieldtype: "Section Break",
+			label: __("Student Details"),
+			hidden: student_hidden,
+		});
+		STUDENT_FIELDS.forEach((f, i) => {
+			if (i === 3) fields.push({ fieldname: "student_col", fieldtype: "Column Break" });
+			fields.push({
+				fieldname: f.fieldname,
+				fieldtype: f.type === "number" ? "Currency" : f.type === "date" ? "Date" : "Data",
+				options: f.type === "number" ? this.currency : undefined,
+				label: f.label,
+				description: f.help || "",
+				reqd: f.reqd && show_student ? 1 : 0,
+				hidden: student_hidden,
+				default: row[f.fieldname],
+			});
+		});
+		fields.push({ fieldname: "student_sec2", fieldtype: "Section Break", hidden: student_hidden });
+		fields.push({
+			fieldname: "reason_for_cancellation",
+			fieldtype: "Small Text",
+			label: __("Reason for Cancellation"),
+			reqd: show_student ? 1 : 0,
+			hidden: student_hidden,
+			default: row.reason_for_cancellation,
+		});
 		fields.push({ fieldname: "sec2", fieldtype: "Section Break" });
 		fields.push({
 			fieldname: "description",
@@ -1026,6 +1009,17 @@ class ExpenseClaimView {
 			["mode_of_travel", "distance_km"].forEach((f) => dialog.set_df_property(f, "hidden", show ? 0 : 1));
 			// KM Travelled is optional
 			dialog.set_df_property("mode_of_travel", "reqd", show ? 1 : 0);
+		};
+		const toggle_student = () => {
+			const show = this.needs_student_details(dialog.get_value("expense_type"));
+			// column breaks are not dialog fields (get_field returns nothing): only toggle sections and fields
+			["student_sec", "student_sec2", ...STUDENT_FIELDNAMES].forEach((f) =>
+				dialog.set_df_property(f, "hidden", show ? 0 : 1)
+			);
+			STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) =>
+				dialog.set_df_property(f.fieldname, "reqd", show ? 1 : 0)
+			);
+			dialog.set_df_property("reason_for_cancellation", "reqd", show ? 1 : 0);
 		};
 		const render_bills = () => {
 			const $wrap = dialog.fields_dict.bills_html.$wrapper;
@@ -1088,11 +1082,22 @@ class ExpenseClaimView {
 					return;
 				}
 				const travel = this.needs_travel_details(values.expense_type, values.expense_sub_type);
+				const student = this.needs_student_details(values.expense_type);
+				if (student && flt(values.total_fee_paid) < 0) {
+					frappe.msgprint(__("Total Fee Paid cannot be negative"));
+					return;
+				}
+				if (!student) STUDENT_FIELDNAMES.forEach((f) => (values[f] = null));
 				if (travel && flt(values.distance_km) < 0) {
 					frappe.msgprint(__("KM Travelled cannot be negative"));
 					return;
 				}
 				delete values.bills_html;
+				// the dialog leaves out emptied fields: clear them instead of keeping the old values
+				STUDENT_FIELDNAMES.forEach((f) => {
+					if (!(f in values)) values[f] = null;
+				});
+				if (student && values.total_fee_paid === null) values.total_fee_paid = 0;
 				const updated = Object.assign({}, row, values, {
 					expense_sub_type: values.expense_sub_type || "",
 					mode_of_travel: travel ? values.mode_of_travel : "",
@@ -1154,12 +1159,6 @@ class ExpenseClaimView {
 		const missing = [];
 		if (!this.ctx.employee) missing.push(__("Employee"));
 		if (!c.claim_type) missing.push(__("Claim Type"));
-		if (this.is_company) {
-			if (!c.expense_category) missing.push(__("Expense Category"));
-			const category = this.header_category;
-			if (category?.sub_types?.length && !c.expense_sub_type)
-				missing.push(__(category.sub_type_label || "Sub Type"));
-		}
 		(c.expenses || []).forEach((r, i) => {
 			const rc = this.get_category(r.expense_type);
 			if (!r.expense_type) missing.push(__("Row {0}: {1}", [i + 1, __("Expense Category")]));
@@ -1168,14 +1167,15 @@ class ExpenseClaimView {
 			if (this.needs_travel_details(r.expense_type, r.expense_sub_type)) {
 				if (!r.mode_of_travel) missing.push(__("Row {0}: {1}", [i + 1, __("Mode of Travel")]));
 			}
+			if (this.needs_student_details(r.expense_type)) {
+				STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
+					const v = r[f.fieldname];
+					if (v === null || v === undefined || v === "") missing.push(__("Row {0}: {1}", [i + 1, f.label]));
+				});
+				if (!(r.reason_for_cancellation || "").trim())
+					missing.push(__("Row {0}: {1}", [i + 1, __("Reason for Cancellation")]));
+			}
 		});
-		if (this.needs_student_details) {
-			STUDENT_FIELDS.filter((f) => f.reqd).forEach((f) => {
-				const v = c[f.fieldname];
-				if (v === null || v === undefined || v === "") missing.push(f.label);
-			});
-			if (!(c.reason_for_cancellation || "").trim()) missing.push(__("Reason for Cancellation"));
-		}
 		if (!(c.claim_description || "").trim()) missing.push(__("Description"));
 		if (!(c.expenses || []).length) missing.push(__("At least one Expense Item"));
 
@@ -1193,25 +1193,11 @@ class ExpenseClaimView {
 	save(submit) {
 		if (!this.validate(submit)) return;
 		const c = this.claim;
-		if (!this.needs_student_details) {
-			// do not keep student details typed in for a category that is no longer selected
-			[...STUDENT_FIELDS.map((f) => f.fieldname), "reason_for_cancellation"].forEach((f) => (c[f] = null));
-		}
 		const data = {
 			name: this.name,
 			employee: this.ctx.employee.name,
 			claim_type: c.claim_type,
-			// Personal Expense: the server takes these from the first expense item
-			expense_category: this.is_company ? c.expense_category : null,
-			expense_sub_type: this.is_company ? c.expense_sub_type : null,
 			claim_description: c.claim_description,
-			student_name: c.student_name,
-			student_mid: c.student_mid,
-			rm_name: c.rm_name,
-			orientation_manager_name: c.orientation_manager_name,
-			total_fee_paid: c.total_fee_paid,
-			admission_date: c.admission_date,
-			reason_for_cancellation: c.reason_for_cancellation,
 			expenses: c.expenses,
 			attachments: this.pending_files.map((f) => f.name),
 		};

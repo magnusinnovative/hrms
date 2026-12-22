@@ -3,7 +3,7 @@ from frappe import _
 from frappe.model import get_permitted_fields
 from frappe.model.workflow import get_workflow_name
 from frappe.query_builder import Order
-from frappe.utils import add_days, date_diff, getdate, strip_html
+from frappe.utils import add_days, date_diff, get_datetime, getdate, strip_html
 
 from erpnext.setup.doctype.employee.employee import get_holiday_list_for_employee
 
@@ -131,18 +131,50 @@ def get_attendance_calendar_events(from_date: str, to_date: str) -> dict[str, st
 	employee = get_current_employee()
 	holidays = get_holidays_for_calendar(employee, from_date, to_date)
 	attendance = get_attendance_for_calendar(employee, from_date, to_date)
+	punched_days = get_punched_days_for_calendar(employee, from_date, to_date)
 	events = {}
 
 	date = getdate(from_date)
 	while date_diff(to_date, date) >= 0:
 		date_str = date.strftime("%Y-%m-%d")
-		if date in attendance:
-			events[date_str] = attendance[date]
+		status = attendance.get(date)
+		if date in punched_days and status in (None, "Absent"):
+			# punched in and out: present, even if auto attendance marked the day absent or not yet marked
+			events[date_str] = "Present"
+		elif status:
+			events[date_str] = status
 		elif date in holidays:
 			events[date_str] = "Holiday"
 		date = add_days(date, 1)
 
 	return events
+
+
+def get_punched_days_for_calendar(employee: str, from_date: str, to_date: str) -> set:
+	"""Days with both a punch in and a punch out, by the same rules as the Employee Checkin Report.
+	Today counts as soon as the employee has punched in."""
+	from hrms.hr.report.employee_checkin_report.employee_checkin_report import get_punch_times
+
+	logs = frappe.get_all(
+		"Employee Checkin",
+		filters={
+			"employee": employee,
+			"time": ["between", [get_datetime(from_date), get_datetime(f"{to_date} 23:59:59.999999")]],
+		},
+		fields=["time", "log_type"],
+		order_by="time asc",
+	)
+	by_day = {}
+	for log in logs:
+		by_day.setdefault(getdate(log.time), []).append(log)
+
+	current_date = getdate()
+	punched = set()
+	for day, day_logs in by_day.items():
+		punch_in, punch_out = get_punch_times(day_logs)
+		if punch_in and (punch_out or day == current_date):
+			punched.add(day)
+	return punched
 
 
 # when a day has more than one submitted attendance (one per shift), the calendar shows the best status
