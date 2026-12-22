@@ -128,6 +128,126 @@ class ShiftType(Document):
 		else:
 			self._process(logs)
 
+	@frappe.whitelist()
+	def get_absent_with_left_out_punches(self, from_date: str, to_date: str) -> list[dict]:
+		"""Absent auto attendance of this shift where a punch of the same day was not counted.
+
+		Happens when a punch falls outside the shift window (e.g. a late punch out after
+		'Allow check-out after shift end time'): only the other punch is processed, working hours
+		come out 0 and the day is marked Absent. `fixable` tells whether the left out punch falls
+		in this shift with the current window, i.e. re-marking will count it.
+		"""
+		frappe.only_for(("HR Manager", "System Manager"))
+		from hrms.hr.doctype.shift_assignment.shift_assignment import get_actual_start_end_datetime_of_shift
+
+		absents = frappe.get_all(
+			"Attendance",
+			filters={
+				"shift": self.name,
+				"status": "Absent",
+				"docstatus": 1,
+				"attendance_date": ["between", [from_date, to_date]],
+			},
+			fields=["name", "employee", "employee_name", "attendance_date"],
+			order_by="attendance_date, employee_name",
+		)
+		result = []
+		for att in absents:
+			logs = frappe.get_all(
+				"Employee Checkin",
+				filters={
+					"employee": att.employee,
+					"time": [
+						"between",
+						[get_datetime(att.attendance_date), get_datetime(f"{att.attendance_date} 23:59:59.999999")],
+					],
+				},
+				fields=["name", "time", "attendance"],
+				order_by="time asc",
+			)
+			left_out = [log for log in logs if log.attendance != att.name]
+			if not left_out:
+				continue
+			fixable = False
+			for log in left_out:
+				timings = get_actual_start_end_datetime_of_shift(att.employee, get_datetime(log.time), True)
+				if timings and timings.shift_type.name == self.name:
+					fixable = True
+					break
+			reason = None
+			if not fixable:
+				reason = _("Punch still outside shift window")
+			elif frappe.db.get_value("Employee", att.employee, "status") == "Inactive":
+				# attendance cannot be marked for an inactive employee: cancelling would leave the day empty
+				fixable, reason = False, _("Employee is Inactive")
+			att.update(
+				{
+					"punches": ", ".join(get_datetime(log.time).strftime("%I:%M %p") for log in logs),
+					"checkins": [log.name for log in logs],
+					"fixable": fixable,
+					"reason": reason,
+				}
+			)
+			result.append(att)
+		return result
+
+	@frappe.whitelist()
+	def remark_absent_with_left_out_punches(self, from_date: str, to_date: str) -> list[dict]:
+		"""Cancel the fixable Absent attendance found by `get_absent_with_left_out_punches`, re-link
+		that day's punches to the shift and mark attendance again from all of them."""
+		frappe.only_for(("HR Manager", "System Manager"))
+		if self.has_incorrect_shift_config():
+			frappe.throw(_("Please enable Auto Attendance and set Process Attendance After and Last Sync of Checkin."))
+
+		to_fix = [d for d in self.get_absent_with_left_out_punches(from_date, to_date) if d.fixable]
+		for att in to_fix:
+			frappe.get_doc("Attendance", att.name).cancel()  # unlinks its check-ins
+			for checkin_name in att.checkins:
+				checkin = frappe.get_doc("Employee Checkin", checkin_name)
+				if checkin.attendance:
+					continue  # linked to another attendance
+				checkin.fetch_shift()
+				checkin.db_update()
+
+		if to_fix:
+			# process exactly these days' punches: get_employee_checkins() would skip days before
+			# 'Process Attendance After', which would leave old days without any attendance
+			checkin_names = [name for att in to_fix for name in att.checkins]
+			logs = frappe.get_all(
+				"Employee Checkin",
+				fields=[
+					"name",
+					"employee",
+					"log_type",
+					"time",
+					"shift",
+					"shift_start",
+					"shift_end",
+					"shift_actual_start",
+					"shift_actual_end",
+					"device_id",
+					"overtime_type",
+				],
+				filters={
+					"name": ["in", checkin_names],
+					"shift": self.name,
+					"attendance": ["is", "not set"],
+					"offshift": 0,
+				},
+				order_by="employee,time",
+			)
+			self._process(logs)
+
+		for att in to_fix:
+			new = frappe.db.get_value(
+				"Attendance",
+				{"employee": att.employee, "attendance_date": att.attendance_date, "docstatus": 1, "shift": self.name},
+				["name", "status"],
+				as_dict=True,
+			)
+			att.update({"new_attendance": new and new.name, "new_status": new and new.status})
+		return to_fix
+
 	def has_incorrect_shift_config(self):
 		return (
 			not cint(self.enable_auto_attendance)
